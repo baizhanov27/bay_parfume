@@ -1,0 +1,37 @@
+package kz.bay.parfume.entity.sale;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Table;
+import kz.bay.parfume.common.entity.BaseEntity;
+import kz.bay.parfume.enums.PaymentMethod;
+import lombok.Getter;
+import lombok.Setter;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+
+@Getter
+@Setter
+@Entity
+@Table(name = "sales")
+public class Sale extends BaseEntity {
+
+    @Column(nullable = false)
+    private Long shiftId;
+
+    @Column(nullable = false)
+    private Long traderId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
+    private PaymentMethod paymentMethod;
+
+    @Column(nullable = false)
+    private BigDecimal totalAmount;
+
+    @Column(nullable = false)
+    private OffsetDateTime createdAt;
+}

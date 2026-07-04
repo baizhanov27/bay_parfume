@@ -1,0 +1,42 @@
+server:
+  port: ${APP_PORT:8081}
+
+spring:
+  config:
+    import: optional:file:.env[.properties]
+
+  application:
+    name: bay-parfume
+
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:bay_parfume}
+    username: ${POSTGRES_USER:bay_user}
+    password: ${POSTGRES_PASSWORD:bay_password}
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.yaml
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+app:
+  frontend-origin: ${FRONTEND_ORIGIN:http://localhost:5174}
+  jwt:
+    secret: ${JWT_SECRET:replace-with-long-random-secret-for-dev-only}
+    ttl-minutes: ${JWT_TTL_MINUTES:720}
+  telegram:
+    bot-token: ${TELEGRAM_BOT_TOKEN:}
+    admin-chat-ids: ${TELEGRAM_ADMIN_CHAT_IDS:}
+  initial-admin:
+    email: ${INITIAL_ADMIN_EMAIL:}
+    password: ${INITIAL_ADMIN_PASSWORD:}
+    full-name: ${INITIAL_ADMIN_FULL_NAME:BAY Admin}

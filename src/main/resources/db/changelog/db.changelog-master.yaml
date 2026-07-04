@@ -1,0 +1,197 @@
+databaseChangeLog:
+  - changeSet:
+      id: 001-core-mvp-schema
+      author: codex
+      changes:
+        - createTable:
+            tableName: users
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true } }
+              - column: { name: full_name, type: VARCHAR(160), constraints: { nullable: false } }
+              - column: { name: phone, type: VARCHAR(40) }
+              - column: { name: email, type: VARCHAR(160), constraints: { nullable: false, unique: true } }
+              - column: { name: password_hash, type: VARCHAR(255) }
+              - column: { name: role, type: VARCHAR(32), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(32), constraints: { nullable: false } }
+              - column: { name: telegram_chat_id, type: VARCHAR(64) }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createTable:
+            tableName: registration_requests
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true } }
+              - column: { name: full_name, type: VARCHAR(160), constraints: { nullable: false } }
+              - column: { name: phone, type: VARCHAR(40) }
+              - column: { name: email, type: VARCHAR(160), constraints: { nullable: false } }
+              - column: { name: requested_role, type: VARCHAR(32), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(32), constraints: { nullable: false } }
+              - column: { name: telegram_chat_id, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: admin_comment, type: VARCHAR(500) }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createTable:
+            tableName: perfumes
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true } }
+              - column: { name: brand, type: VARCHAR(120), constraints: { nullable: false } }
+              - column: { name: name, type: VARCHAR(160), constraints: { nullable: false } }
+              - column: { name: volume_ml, type: INT, constraints: { nullable: false } }
+              - column: { name: sku, type: VARCHAR(80), constraints: { nullable: false, unique: true } }
+              - column: { name: purchase_price, type: "NUMERIC(14, 2)", constraints: { nullable: false } }
+              - column: { name: sale_price, type: "NUMERIC(14, 2)", constraints: { nullable: false } }
+              - column: { name: stock_quantity, type: INT, constraints: { nullable: false } }
+              - column: { name: min_stock_quantity, type: INT, constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(32), constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createTable:
+            tableName: cash_shifts
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true } }
+              - column: { name: opened_by_user_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: closed_by_user_id, type: BIGINT }
+              - column: { name: status, type: VARCHAR(32), constraints: { nullable: false } }
+              - column: { name: opening_cash, type: "NUMERIC(14, 2)", constraints: { nullable: false } }
+              - column: { name: closing_cash, type: "NUMERIC(14, 2)" }
+              - column: { name: opened_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: closed_at, type: TIMESTAMP WITH TIME ZONE }
+        - createTable:
+            tableName: sales
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true } }
+              - column: { name: shift_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: trader_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: payment_method, type: VARCHAR(32), constraints: { nullable: false } }
+              - column: { name: total_amount, type: "NUMERIC(14, 2)", constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createTable:
+            tableName: sale_items
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true } }
+              - column: { name: sale_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: perfume_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: quantity, type: INT, constraints: { nullable: false } }
+              - column: { name: unit_price, type: "NUMERIC(14, 2)", constraints: { nullable: false } }
+        - createTable:
+            tableName: expenses
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true } }
+              - column: { name: title, type: VARCHAR(160), constraints: { nullable: false } }
+              - column: { name: category, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: amount, type: "NUMERIC(14, 2)", constraints: { nullable: false } }
+              - column: { name: comment, type: VARCHAR(500) }
+              - column: { name: created_by_user_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createTable:
+            tableName: audit_log
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true } }
+              - column: { name: actor_user_id, type: BIGINT }
+              - column: { name: action, type: VARCHAR(120), constraints: { nullable: false } }
+              - column: { name: entity_type, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: entity_id, type: BIGINT }
+              - column: { name: details, type: TEXT }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createTable:
+            tableName: telegram_accounts
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true } }
+              - column: { name: chat_id, type: VARCHAR(64), constraints: { nullable: false, unique: true } }
+              - column: { name: username, type: VARCHAR(120) }
+              - column: { name: linked_user_id, type: BIGINT }
+              - column: { name: notifications_enabled, type: BOOLEAN, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+  - changeSet:
+      id: 002-security-integrity-and-password-setup
+      author: codex
+      changes:
+        - createTable:
+            tableName: password_setup_tokens
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true } }
+              - column: { name: user_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: token_hash, type: VARCHAR(128), constraints: { nullable: false, unique: true } }
+              - column: { name: expires_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: used_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - addForeignKeyConstraint:
+            baseTableName: password_setup_tokens
+            baseColumnNames: user_id
+            referencedTableName: users
+            referencedColumnNames: id
+            constraintName: fk_password_setup_tokens_user
+        - addForeignKeyConstraint:
+            baseTableName: cash_shifts
+            baseColumnNames: opened_by_user_id
+            referencedTableName: users
+            referencedColumnNames: id
+            constraintName: fk_cash_shifts_opened_by_user
+        - addForeignKeyConstraint:
+            baseTableName: cash_shifts
+            baseColumnNames: closed_by_user_id
+            referencedTableName: users
+            referencedColumnNames: id
+            constraintName: fk_cash_shifts_closed_by_user
+        - addForeignKeyConstraint:
+            baseTableName: sales
+            baseColumnNames: shift_id
+            referencedTableName: cash_shifts
+            referencedColumnNames: id
+            constraintName: fk_sales_shift
+        - addForeignKeyConstraint:
+            baseTableName: sales
+            baseColumnNames: trader_id
+            referencedTableName: users
+            referencedColumnNames: id
+            constraintName: fk_sales_trader
+        - addForeignKeyConstraint:
+            baseTableName: sale_items
+            baseColumnNames: sale_id
+            referencedTableName: sales
+            referencedColumnNames: id
+            constraintName: fk_sale_items_sale
+        - addForeignKeyConstraint:
+            baseTableName: sale_items
+            baseColumnNames: perfume_id
+            referencedTableName: perfumes
+            referencedColumnNames: id
+            constraintName: fk_sale_items_perfume
+        - addForeignKeyConstraint:
+            baseTableName: expenses
+            baseColumnNames: created_by_user_id
+            referencedTableName: users
+            referencedColumnNames: id
+            constraintName: fk_expenses_created_by_user
+        - addForeignKeyConstraint:
+            baseTableName: telegram_accounts
+            baseColumnNames: linked_user_id
+            referencedTableName: users
+            referencedColumnNames: id
+            constraintName: fk_telegram_accounts_user
+        - sql:
+            dbms: postgresql
+            sql: |
+              ALTER TABLE perfumes ADD CONSTRAINT chk_perfumes_volume_positive CHECK (volume_ml > 0);
+              ALTER TABLE perfumes ADD CONSTRAINT chk_perfumes_prices_non_negative CHECK (purchase_price >= 0 AND sale_price >= 0);
+              ALTER TABLE perfumes ADD CONSTRAINT chk_perfumes_stock_non_negative CHECK (stock_quantity >= 0 AND min_stock_quantity >= 0);
+              ALTER TABLE cash_shifts ADD CONSTRAINT chk_cash_shifts_money_non_negative CHECK (opening_cash >= 0 AND (closing_cash IS NULL OR closing_cash >= 0));
+              ALTER TABLE sale_items ADD CONSTRAINT chk_sale_items_quantity_positive CHECK (quantity > 0);
+              ALTER TABLE sale_items ADD CONSTRAINT chk_sale_items_unit_price_non_negative CHECK (unit_price >= 0);
+              ALTER TABLE sales ADD CONSTRAINT chk_sales_total_non_negative CHECK (total_amount >= 0);
+              ALTER TABLE expenses ADD CONSTRAINT chk_expenses_amount_positive CHECK (amount > 0);
+        - createIndex:
+            tableName: sales
+            indexName: idx_sales_created_at
+            columns:
+              - column: { name: created_at }
+        - createIndex:
+            tableName: expenses
+            indexName: idx_expenses_created_at
+            columns:
+              - column: { name: created_at }
+        - createIndex:
+            tableName: audit_log
+            indexName: idx_audit_log_created_at
+            columns:
+              - column: { name: created_at }

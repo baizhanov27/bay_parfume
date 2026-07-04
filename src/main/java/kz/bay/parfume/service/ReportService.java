@@ -1,0 +1,58 @@
+package kz.bay.parfume.service;
+
+import kz.bay.parfume.dto.report.DailyReportResponse;
+import kz.bay.parfume.entity.expense.Expense;
+import kz.bay.parfume.entity.sale.Sale;
+import kz.bay.parfume.entity.sale.SaleItem;
+import kz.bay.parfume.repository.ExpenseRepository;
+import kz.bay.parfume.repository.SaleItemRepository;
+import kz.bay.parfume.repository.SaleRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class ReportService {
+
+    private final SaleRepository saleRepository;
+    private final SaleItemRepository saleItemRepository;
+    private final ExpenseRepository expenseRepository;
+
+    @Transactional(readOnly = true)
+    public DailyReportResponse getDailyReport(LocalDate date) {
+        OffsetDateTime start = date.atStartOfDay().atOffset(ZoneOffset.UTC);
+        OffsetDateTime end = date.atTime(LocalTime.MAX).atOffset(ZoneOffset.UTC);
+
+        List<Sale> sales = saleRepository.findAllByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
+        List<Long> saleIds = sales.stream().map(Sale::getId).toList();
+        List<SaleItem> items = saleIds.isEmpty() ? List.of() : saleItemRepository.findAllBySaleIdIn(saleIds);
+        List<Expense> expenses = expenseRepository.findAllByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
+
+        BigDecimal revenue = sales.stream()
+                .map(Sale::getTotalAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal expenseTotal = expenses.stream()
+                .map(Expense::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        int soldItems = items.stream()
+                .mapToInt(SaleItem::getQuantity)
+                .sum();
+
+        return new DailyReportResponse(
+                date,
+                (long) sales.size(),
+                revenue,
+                expenseTotal,
+                revenue.subtract(expenseTotal),
+                soldItems
+        );
+    }
+}

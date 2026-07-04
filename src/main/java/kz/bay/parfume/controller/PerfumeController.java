@@ -1,0 +1,51 @@
+package kz.bay.parfume.controller;
+
+import jakarta.validation.Valid;
+import kz.bay.parfume.dto.common.ApiResponse;
+import kz.bay.parfume.dto.perfume.PerfumeRequest;
+import kz.bay.parfume.dto.perfume.PerfumeResponse;
+import kz.bay.parfume.dto.perfume.StockAdjustmentRequest;
+import kz.bay.parfume.service.PerfumeService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/perfumes")
+public class PerfumeController {
+
+    private final PerfumeService perfumeService;
+
+    @GetMapping
+    public ApiResponse<List<PerfumeResponse>> findAll() {
+        return ApiResponse.ok(perfumeService.findAll());
+    }
+
+    @GetMapping("/{id}")
+    public ApiResponse<PerfumeResponse> findById(@PathVariable Long id) {
+        return ApiResponse.ok(perfumeService.findById(id));
+    }
+
+    @PostMapping
+    public ApiResponse<PerfumeResponse> create(@Valid @RequestBody PerfumeRequest request) {
+        return ApiResponse.ok("Парфюм добавлен", perfumeService.create(request));
+    }
+
+    @PatchMapping("/{id}")
+    public ApiResponse<PerfumeResponse> update(@PathVariable Long id, @Valid @RequestBody PerfumeRequest request) {
+        return ApiResponse.ok("Парфюм обновлён", perfumeService.update(id, request));
+    }
+
+    @PostMapping("/{id}/stock-adjustments")
+    public ApiResponse<PerfumeResponse> adjustStock(@PathVariable Long id, @Valid @RequestBody StockAdjustmentRequest request) {
+        return ApiResponse.ok("Остаток обновлён", perfumeService.adjustStock(id, request));
+    }
+}

@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: bay-parfume-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-bay_parfume}
+      POSTGRES_USER: ${POSTGRES_USER:-bay_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bay_password}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - bay_parfume_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bay_user} -d ${POSTGRES_DB:-bay_parfume}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  bay_parfume_pgdata:

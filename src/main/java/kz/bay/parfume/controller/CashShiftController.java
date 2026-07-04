@@ -1,0 +1,38 @@
+package kz.bay.parfume.controller;
+
+import jakarta.validation.Valid;
+import kz.bay.parfume.dto.cash.CashShiftResponse;
+import kz.bay.parfume.dto.cash.CloseShiftRequest;
+import kz.bay.parfume.dto.cash.OpenShiftRequest;
+import kz.bay.parfume.dto.common.ApiResponse;
+import kz.bay.parfume.service.CashShiftService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/cash-shifts")
+public class CashShiftController {
+
+    private final CashShiftService cashShiftService;
+
+    @GetMapping("/current")
+    public ApiResponse<CashShiftResponse> current() {
+        return ApiResponse.ok(cashShiftService.getCurrentShift());
+    }
+
+    @PostMapping("/open")
+    public ApiResponse<CashShiftResponse> open(@Valid @RequestBody OpenShiftRequest request) {
+        return ApiResponse.ok("Касса открыта", cashShiftService.open(request));
+    }
+
+    @PostMapping("/{id}/close")
+    public ApiResponse<CashShiftResponse> close(@PathVariable Long id, @Valid @RequestBody CloseShiftRequest request) {
+        return ApiResponse.ok("Касса закрыта", cashShiftService.close(id, request));
+    }
+}

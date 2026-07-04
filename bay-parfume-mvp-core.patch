@@ -1,0 +1,1801 @@
+diff --git a/mvnw b/mvnw
+old mode 100644
+new mode 100755
+diff --git a/src/main/java/kz/bay/parfume/config/SecurityConfig.java b/src/main/java/kz/bay/parfume/config/SecurityConfig.java
+index 42552f4..eda90e3 100644
+--- a/src/main/java/kz/bay/parfume/config/SecurityConfig.java
++++ b/src/main/java/kz/bay/parfume/config/SecurityConfig.java
+@@ -1,32 +1,51 @@
+ package kz.bay.parfume.config;
+ 
++import kz.bay.parfume.security.JwtAuthenticationFilter;
++import lombok.RequiredArgsConstructor;
+ import org.springframework.context.annotation.Bean;
+ import org.springframework.context.annotation.Configuration;
++import org.springframework.http.HttpMethod;
+ import org.springframework.security.config.Customizer;
++import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+ import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
++import org.springframework.security.config.http.SessionCreationPolicy;
+ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+ import org.springframework.security.crypto.password.PasswordEncoder;
+ import org.springframework.security.web.SecurityFilterChain;
++import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+ 
+ @Configuration
++@EnableMethodSecurity
++@RequiredArgsConstructor
+ public class SecurityConfig {
+ 
++    private final JwtAuthenticationFilter jwtAuthenticationFilter;
++
+     @Bean
+     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+         return http
+                 .csrf(AbstractHttpConfigurer::disable)
+                 .cors(Customizer.withDefaults())
++                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                 .authorizeHttpRequests(auth -> auth
+                         .requestMatchers(
+                                 "/api/auth/**",
+                                 "/api/telegram/**",
++                                "/api/health",
+                                 "/swagger-ui.html",
+                                 "/swagger-ui/**",
+                                 "/v3/api-docs/**"
+                         ).permitAll()
+-                        .anyRequest().permitAll()
++                        .requestMatchers("/api/admin/**", "/api/reports/**", "/api/expenses/**", "/api/audit-log/**")
++                        .hasRole("ADMIN")
++                        .requestMatchers(HttpMethod.POST, "/api/perfumes/**").hasRole("ADMIN")
++                        .requestMatchers(HttpMethod.PATCH, "/api/perfumes/**").hasRole("ADMIN")
++                        .requestMatchers(HttpMethod.GET, "/api/perfumes/**").hasAnyRole("ADMIN", "TRADER")
++                        .requestMatchers("/api/cash-shifts/**", "/api/sales/**").hasAnyRole("ADMIN", "TRADER")
++                        .anyRequest().authenticated()
+                 )
++                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                 .build();
+     }
+ 
+diff --git a/src/main/java/kz/bay/parfume/config/TelegramProperties.java b/src/main/java/kz/bay/parfume/config/TelegramProperties.java
+index 85cc36a..b00c38d 100644
+--- a/src/main/java/kz/bay/parfume/config/TelegramProperties.java
++++ b/src/main/java/kz/bay/parfume/config/TelegramProperties.java
+@@ -2,11 +2,9 @@ package kz.bay.parfume.config;
+ 
+ import org.springframework.boot.context.properties.ConfigurationProperties;
+ 
+-import java.util.List;
+-
+ @ConfigurationProperties(prefix = "app.telegram")
+ public record TelegramProperties(
+         String botToken,
+-        List<Long> adminChatIds
++        String adminChatIds
+ ) {
+ }
+diff --git a/src/main/java/kz/bay/parfume/dto/auth/PasswordSetupRequest.java b/src/main/java/kz/bay/parfume/dto/auth/PasswordSetupRequest.java
+index 2fd56b4..3b89e91 100644
+--- a/src/main/java/kz/bay/parfume/dto/auth/PasswordSetupRequest.java
++++ b/src/main/java/kz/bay/parfume/dto/auth/PasswordSetupRequest.java
+@@ -5,6 +5,6 @@ import jakarta.validation.constraints.Size;
+ 
+ public record PasswordSetupRequest(
+         @NotBlank String token,
+-        @Size(min = 8) String password
++        @NotBlank @Size(min = 8) String password
+ ) {
+ }
+diff --git a/src/main/java/kz/bay/parfume/dto/cash/CloseShiftRequest.java b/src/main/java/kz/bay/parfume/dto/cash/CloseShiftRequest.java
+index ee0f133..fd4e240 100644
+--- a/src/main/java/kz/bay/parfume/dto/cash/CloseShiftRequest.java
++++ b/src/main/java/kz/bay/parfume/dto/cash/CloseShiftRequest.java
+@@ -1,12 +1,13 @@
+ package kz.bay.parfume.dto.cash;
+ 
++import jakarta.validation.constraints.DecimalMin;
+ import jakarta.validation.constraints.NotNull;
+ 
+ import java.math.BigDecimal;
+ 
+ public record CloseShiftRequest(
+-        @NotNull Long closedByUserId,
+-        @NotNull BigDecimal closingCash,
++        Long closedByUserId,
++        @NotNull @DecimalMin("0.00") BigDecimal closingCash,
+         String comment
+ ) {
+ }
+diff --git a/src/main/java/kz/bay/parfume/dto/cash/OpenShiftRequest.java b/src/main/java/kz/bay/parfume/dto/cash/OpenShiftRequest.java
+index bb788cc..73c17ec 100644
+--- a/src/main/java/kz/bay/parfume/dto/cash/OpenShiftRequest.java
++++ b/src/main/java/kz/bay/parfume/dto/cash/OpenShiftRequest.java
+@@ -1,11 +1,12 @@
+ package kz.bay.parfume.dto.cash;
+ 
++import jakarta.validation.constraints.DecimalMin;
+ import jakarta.validation.constraints.NotNull;
+ 
+ import java.math.BigDecimal;
+ 
+ public record OpenShiftRequest(
+-        @NotNull Long openedByUserId,
+-        @NotNull BigDecimal openingCash
++        Long openedByUserId,
++        @NotNull @DecimalMin("0.00") BigDecimal openingCash
+ ) {
+ }
+diff --git a/src/main/java/kz/bay/parfume/dto/expense/ExpenseRequest.java b/src/main/java/kz/bay/parfume/dto/expense/ExpenseRequest.java
+index fb08873..ba8ef57 100644
+--- a/src/main/java/kz/bay/parfume/dto/expense/ExpenseRequest.java
++++ b/src/main/java/kz/bay/parfume/dto/expense/ExpenseRequest.java
+@@ -1,5 +1,6 @@
+ package kz.bay.parfume.dto.expense;
+ 
++import jakarta.validation.constraints.DecimalMin;
+ import jakarta.validation.constraints.NotBlank;
+ import jakarta.validation.constraints.NotNull;
+ 
+@@ -8,8 +9,8 @@ import java.math.BigDecimal;
+ public record ExpenseRequest(
+         @NotBlank String title,
+         @NotBlank String category,
+-        @NotNull BigDecimal amount,
++        @NotNull @DecimalMin("0.01") BigDecimal amount,
+         String comment,
+-        @NotNull Long createdByUserId
++        Long createdByUserId
+ ) {
+ }
+diff --git a/src/main/java/kz/bay/parfume/dto/perfume/PerfumeRequest.java b/src/main/java/kz/bay/parfume/dto/perfume/PerfumeRequest.java
+index 1771cc0..8fcd5e7 100644
+--- a/src/main/java/kz/bay/parfume/dto/perfume/PerfumeRequest.java
++++ b/src/main/java/kz/bay/parfume/dto/perfume/PerfumeRequest.java
+@@ -1,5 +1,6 @@
+ package kz.bay.parfume.dto.perfume;
+ 
++import jakarta.validation.constraints.DecimalMin;
+ import jakarta.validation.constraints.Min;
+ import jakarta.validation.constraints.NotBlank;
+ import jakarta.validation.constraints.NotNull;
+@@ -9,11 +10,11 @@ import java.math.BigDecimal;
+ public record PerfumeRequest(
+         @NotBlank String brand,
+         @NotBlank String name,
+-        @Min(1) Integer volumeMl,
++        @NotNull @Min(1) Integer volumeMl,
+         @NotBlank String sku,
+-        @NotNull BigDecimal purchasePrice,
+-        @NotNull BigDecimal salePrice,
+-        @Min(0) Integer stockQuantity,
+-        @Min(0) Integer minStockQuantity
++        @NotNull @DecimalMin("0.00") BigDecimal purchasePrice,
++        @NotNull @DecimalMin("0.00") BigDecimal salePrice,
++        @NotNull @Min(0) Integer stockQuantity,
++        @NotNull @Min(0) Integer minStockQuantity
+ ) {
+ }
+diff --git a/src/main/java/kz/bay/parfume/dto/sale/SaleRequest.java b/src/main/java/kz/bay/parfume/dto/sale/SaleRequest.java
+index 39a80f7..5f99414 100644
+--- a/src/main/java/kz/bay/parfume/dto/sale/SaleRequest.java
++++ b/src/main/java/kz/bay/parfume/dto/sale/SaleRequest.java
+@@ -9,7 +9,7 @@ import java.util.List;
+ 
+ public record SaleRequest(
+         @NotNull Long shiftId,
+-        @NotNull Long traderId,
++        Long traderId,
+         @NotNull PaymentMethod paymentMethod,
+         @Valid @NotEmpty List<SaleItemRequest> items
+ ) {
+diff --git a/src/main/java/kz/bay/parfume/entity/auth/PasswordSetupToken.java b/src/main/java/kz/bay/parfume/entity/auth/PasswordSetupToken.java
+new file mode 100644
+index 0000000..f1aaaa1
+--- /dev/null
++++ b/src/main/java/kz/bay/parfume/entity/auth/PasswordSetupToken.java
+@@ -0,0 +1,31 @@
++package kz.bay.parfume.entity.auth;
++
++import jakarta.persistence.Column;
++import jakarta.persistence.Entity;
++import jakarta.persistence.Table;
++import kz.bay.parfume.common.entity.BaseEntity;
++import lombok.Getter;
++import lombok.Setter;
++
++import java.time.OffsetDateTime;
++
++@Getter
++@Setter
++@Entity
++@Table(name = "password_setup_tokens")
++public class PasswordSetupToken extends BaseEntity {
++
++    @Column(nullable = false)
++    private Long userId;
++
++    @Column(nullable = false, unique = true)
++    private String tokenHash;
++
++    @Column(nullable = false)
++    private OffsetDateTime expiresAt;
++
++    private OffsetDateTime usedAt;
++
++    @Column(nullable = false)
++    private OffsetDateTime createdAt;
++}
+diff --git a/src/main/java/kz/bay/parfume/exception/GlobalExceptionHandler.java b/src/main/java/kz/bay/parfume/exception/GlobalExceptionHandler.java
+index 55ba7f9..b9cd116 100644
+--- a/src/main/java/kz/bay/parfume/exception/GlobalExceptionHandler.java
++++ b/src/main/java/kz/bay/parfume/exception/GlobalExceptionHandler.java
+@@ -3,6 +3,8 @@ package kz.bay.parfume.exception;
+ import kz.bay.parfume.dto.common.ApiResponse;
+ import org.springframework.http.HttpStatus;
+ import org.springframework.http.ResponseEntity;
++import org.springframework.security.access.AccessDeniedException;
++import org.springframework.security.core.AuthenticationException;
+ import org.springframework.web.bind.MethodArgumentNotValidException;
+ import org.springframework.web.bind.annotation.ExceptionHandler;
+ import org.springframework.web.bind.annotation.RestControllerAdvice;
+@@ -24,6 +26,16 @@ public class GlobalExceptionHandler {
+         return ResponseEntity.badRequest().body(ApiResponse.fail(message));
+     }
+ 
++    @ExceptionHandler(AuthenticationException.class)
++    public ResponseEntity<ApiResponse<Void>> handleAuth(AuthenticationException ex) {
++        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.fail("Требуется авторизация"));
++    }
++
++    @ExceptionHandler(AccessDeniedException.class)
++    public ResponseEntity<ApiResponse<Void>> handleAccessDenied(AccessDeniedException ex) {
++        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(ApiResponse.fail("Недостаточно прав для действия"));
++    }
++
+     @ExceptionHandler(Exception.class)
+     public ResponseEntity<ApiResponse<Void>> handleUnexpected(Exception ex) {
+         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+diff --git a/src/main/java/kz/bay/parfume/repository/AuditLogRepository.java b/src/main/java/kz/bay/parfume/repository/AuditLogRepository.java
+index 7c9b345..715b6e8 100644
+--- a/src/main/java/kz/bay/parfume/repository/AuditLogRepository.java
++++ b/src/main/java/kz/bay/parfume/repository/AuditLogRepository.java
+@@ -3,5 +3,9 @@ package kz.bay.parfume.repository;
+ import kz.bay.parfume.entity.audit.AuditLog;
+ import org.springframework.data.jpa.repository.JpaRepository;
+ 
++import java.util.List;
++
+ public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
++
++    List<AuditLog> findAllByOrderByCreatedAtDesc();
+ }
+diff --git a/src/main/java/kz/bay/parfume/repository/CashShiftRepository.java b/src/main/java/kz/bay/parfume/repository/CashShiftRepository.java
+index 9cdede5..7b324d3 100644
+--- a/src/main/java/kz/bay/parfume/repository/CashShiftRepository.java
++++ b/src/main/java/kz/bay/parfume/repository/CashShiftRepository.java
+@@ -9,4 +9,6 @@ import java.util.Optional;
+ public interface CashShiftRepository extends JpaRepository<CashShift, Long> {
+ 
+     Optional<CashShift> findFirstByStatusOrderByOpenedAtDesc(CashShiftStatus status);
++
++    boolean existsByStatus(CashShiftStatus status);
+ }
+diff --git a/src/main/java/kz/bay/parfume/repository/ExpenseRepository.java b/src/main/java/kz/bay/parfume/repository/ExpenseRepository.java
+index a989efd..4bc6754 100644
+--- a/src/main/java/kz/bay/parfume/repository/ExpenseRepository.java
++++ b/src/main/java/kz/bay/parfume/repository/ExpenseRepository.java
+@@ -3,5 +3,12 @@ package kz.bay.parfume.repository;
+ import kz.bay.parfume.entity.expense.Expense;
+ import org.springframework.data.jpa.repository.JpaRepository;
+ 
++import java.time.OffsetDateTime;
++import java.util.List;
++
+ public interface ExpenseRepository extends JpaRepository<Expense, Long> {
++
++    List<Expense> findAllByOrderByCreatedAtDesc();
++
++    List<Expense> findAllByCreatedAtBetweenOrderByCreatedAtDesc(OffsetDateTime start, OffsetDateTime end);
+ }
+diff --git a/src/main/java/kz/bay/parfume/repository/PasswordSetupTokenRepository.java b/src/main/java/kz/bay/parfume/repository/PasswordSetupTokenRepository.java
+new file mode 100644
+index 0000000..ad3140b
+--- /dev/null
++++ b/src/main/java/kz/bay/parfume/repository/PasswordSetupTokenRepository.java
+@@ -0,0 +1,11 @@
++package kz.bay.parfume.repository;
++
++import kz.bay.parfume.entity.auth.PasswordSetupToken;
++import org.springframework.data.jpa.repository.JpaRepository;
++
++import java.util.Optional;
++
++public interface PasswordSetupTokenRepository extends JpaRepository<PasswordSetupToken, Long> {
++
++    Optional<PasswordSetupToken> findByTokenHashAndUsedAtIsNull(String tokenHash);
++}
+diff --git a/src/main/java/kz/bay/parfume/repository/PerfumeRepository.java b/src/main/java/kz/bay/parfume/repository/PerfumeRepository.java
+index a08c813..f05dad4 100644
+--- a/src/main/java/kz/bay/parfume/repository/PerfumeRepository.java
++++ b/src/main/java/kz/bay/parfume/repository/PerfumeRepository.java
+@@ -1,11 +1,24 @@
+ package kz.bay.parfume.repository;
+ 
++import jakarta.persistence.LockModeType;
+ import kz.bay.parfume.entity.perfume.Perfume;
+ import org.springframework.data.jpa.repository.JpaRepository;
++import org.springframework.data.jpa.repository.Lock;
++import org.springframework.data.jpa.repository.Query;
++import org.springframework.data.repository.query.Param;
+ 
++import java.util.List;
+ import java.util.Optional;
+ 
+ public interface PerfumeRepository extends JpaRepository<Perfume, Long> {
+ 
+     Optional<Perfume> findBySku(String sku);
++
++    boolean existsBySkuIgnoreCase(String sku);
++
++    List<Perfume> findAllByOrderByBrandAscNameAsc();
++
++    @Lock(LockModeType.PESSIMISTIC_WRITE)
++    @Query("select p from Perfume p where p.id = :id")
++    Optional<Perfume> findByIdForUpdate(@Param("id") Long id);
+ }
+diff --git a/src/main/java/kz/bay/parfume/repository/RegistrationRequestRepository.java b/src/main/java/kz/bay/parfume/repository/RegistrationRequestRepository.java
+index aa12e62..a25f3a6 100644
+--- a/src/main/java/kz/bay/parfume/repository/RegistrationRequestRepository.java
++++ b/src/main/java/kz/bay/parfume/repository/RegistrationRequestRepository.java
+@@ -5,8 +5,13 @@ import kz.bay.parfume.enums.RegistrationStatus;
+ import org.springframework.data.jpa.repository.JpaRepository;
+ 
+ import java.util.List;
++import java.util.Optional;
+ 
+ public interface RegistrationRequestRepository extends JpaRepository<RegistrationRequest, Long> {
+ 
+     List<RegistrationRequest> findAllByStatusOrderByCreatedAtDesc(RegistrationStatus status);
++
++    boolean existsByEmailIgnoreCaseAndStatus(String email, RegistrationStatus status);
++
++    Optional<RegistrationRequest> findFirstByTelegramChatIdAndStatusOrderByCreatedAtDesc(String telegramChatId, RegistrationStatus status);
+ }
+diff --git a/src/main/java/kz/bay/parfume/repository/SaleItemRepository.java b/src/main/java/kz/bay/parfume/repository/SaleItemRepository.java
+index c288bef..99bb8e0 100644
+--- a/src/main/java/kz/bay/parfume/repository/SaleItemRepository.java
++++ b/src/main/java/kz/bay/parfume/repository/SaleItemRepository.java
+@@ -3,9 +3,12 @@ package kz.bay.parfume.repository;
+ import kz.bay.parfume.entity.sale.SaleItem;
+ import org.springframework.data.jpa.repository.JpaRepository;
+ 
++import java.util.Collection;
+ import java.util.List;
+ 
+ public interface SaleItemRepository extends JpaRepository<SaleItem, Long> {
+ 
+     List<SaleItem> findAllBySaleId(Long saleId);
++
++    List<SaleItem> findAllBySaleIdIn(Collection<Long> saleIds);
+ }
+diff --git a/src/main/java/kz/bay/parfume/repository/SaleRepository.java b/src/main/java/kz/bay/parfume/repository/SaleRepository.java
+index fbde598..8c532ca 100644
+--- a/src/main/java/kz/bay/parfume/repository/SaleRepository.java
++++ b/src/main/java/kz/bay/parfume/repository/SaleRepository.java
+@@ -3,5 +3,14 @@ package kz.bay.parfume.repository;
+ import kz.bay.parfume.entity.sale.Sale;
+ import org.springframework.data.jpa.repository.JpaRepository;
+ 
++import java.time.OffsetDateTime;
++import java.util.List;
++
+ public interface SaleRepository extends JpaRepository<Sale, Long> {
++
++    List<Sale> findAllByOrderByCreatedAtDesc();
++
++    List<Sale> findAllByCreatedAtBetweenOrderByCreatedAtDesc(OffsetDateTime start, OffsetDateTime end);
++
++    List<Sale> findAllByShiftId(Long shiftId);
+ }
+diff --git a/src/main/java/kz/bay/parfume/repository/UserRepository.java b/src/main/java/kz/bay/parfume/repository/UserRepository.java
+index 6ee7415..a0343fb 100644
+--- a/src/main/java/kz/bay/parfume/repository/UserRepository.java
++++ b/src/main/java/kz/bay/parfume/repository/UserRepository.java
+@@ -3,11 +3,18 @@ package kz.bay.parfume.repository;
+ import kz.bay.parfume.entity.auth.User;
+ import org.springframework.data.jpa.repository.JpaRepository;
+ 
++import java.util.List;
+ import java.util.Optional;
+ 
+ public interface UserRepository extends JpaRepository<User, Long> {
+ 
+     Optional<User> findByEmail(String email);
+ 
++    Optional<User> findByEmailIgnoreCase(String email);
++
++    boolean existsByEmailIgnoreCase(String email);
++
+     Optional<User> findByTelegramChatId(String telegramChatId);
++
++    List<User> findAllByOrderByCreatedAtDesc();
+ }
+diff --git a/src/main/java/kz/bay/parfume/security/AuthenticatedUser.java b/src/main/java/kz/bay/parfume/security/AuthenticatedUser.java
+new file mode 100644
+index 0000000..0b0ebe1
+--- /dev/null
++++ b/src/main/java/kz/bay/parfume/security/AuthenticatedUser.java
+@@ -0,0 +1,62 @@
++package kz.bay.parfume.security;
++
++import kz.bay.parfume.entity.auth.User;
++import kz.bay.parfume.enums.Role;
++import kz.bay.parfume.enums.UserStatus;
++import org.springframework.security.core.GrantedAuthority;
++import org.springframework.security.core.authority.SimpleGrantedAuthority;
++import org.springframework.security.core.userdetails.UserDetails;
++
++import java.util.Collection;
++import java.util.List;
++
++public record AuthenticatedUser(
++        Long id,
++        String fullName,
++        String email,
++        String password,
++        Role role,
++        UserStatus status
++) implements UserDetails {
++
++    public static AuthenticatedUser from(User user) {
++        return new AuthenticatedUser(
++                user.getId(),
++                user.getFullName(),
++                user.getEmail(),
++                user.getPasswordHash(),
++                user.getRole(),
++                user.getStatus()
++        );
++    }
++
++    @Override
++    public Collection<? extends GrantedAuthority> getAuthorities() {
++        return List.of(new SimpleGrantedAuthority("ROLE_" + role.name()));
++    }
++
++    @Override
++    public String getUsername() {
++        return email;
++    }
++
++    @Override
++    public boolean isAccountNonExpired() {
++        return true;
++    }
++
++    @Override
++    public boolean isAccountNonLocked() {
++        return status != UserStatus.DISABLED;
++    }
++
++    @Override
++    public boolean isCredentialsNonExpired() {
++        return true;
++    }
++
++    @Override
++    public boolean isEnabled() {
++        return status == UserStatus.ACTIVE;
++    }
++}
+diff --git a/src/main/java/kz/bay/parfume/security/JwtAuthenticationFilter.java b/src/main/java/kz/bay/parfume/security/JwtAuthenticationFilter.java
+new file mode 100644
+index 0000000..b425f53
+--- /dev/null
++++ b/src/main/java/kz/bay/parfume/security/JwtAuthenticationFilter.java
+@@ -0,0 +1,58 @@
++package kz.bay.parfume.security;
++
++import io.jsonwebtoken.Claims;
++import jakarta.servlet.FilterChain;
++import jakarta.servlet.ServletException;
++import jakarta.servlet.http.HttpServletRequest;
++import jakarta.servlet.http.HttpServletResponse;
++import kz.bay.parfume.repository.UserRepository;
++import lombok.RequiredArgsConstructor;
++import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
++import org.springframework.security.core.context.SecurityContextHolder;
++import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
++import org.springframework.stereotype.Component;
++import org.springframework.web.filter.OncePerRequestFilter;
++
++import java.io.IOException;
++
++@Component
++@RequiredArgsConstructor
++public class JwtAuthenticationFilter extends OncePerRequestFilter {
++
++    private static final String BEARER_PREFIX = "Bearer ";
++
++    private final JwtService jwtService;
++    private final UserRepository userRepository;
++
++    @Override
++    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
++            throws ServletException, IOException {
++        String header = request.getHeader("Authorization");
++        if (header == null || !header.startsWith(BEARER_PREFIX) || SecurityContextHolder.getContext().getAuthentication() != null) {
++            filterChain.doFilter(request, response);
++            return;
++        }
++
++        String token = header.substring(BEARER_PREFIX.length());
++        try {
++            Claims claims = jwtService.parseClaims(token);
++            String email = claims.getSubject();
++            userRepository.findByEmailIgnoreCase(email)
++                    .map(AuthenticatedUser::from)
++                    .filter(AuthenticatedUser::isEnabled)
++                    .ifPresent(principal -> {
++                        UsernamePasswordAuthenticationToken authentication = new UsernamePasswordAuthenticationToken(
++                                principal,
++                                null,
++                                principal.getAuthorities()
++                        );
++                        authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
++                        SecurityContextHolder.getContext().setAuthentication(authentication);
++                    });
++        } catch (RuntimeException ignored) {
++            SecurityContextHolder.clearContext();
++        }
++
++        filterChain.doFilter(request, response);
++    }
++}
+diff --git a/src/main/java/kz/bay/parfume/security/JwtService.java b/src/main/java/kz/bay/parfume/security/JwtService.java
+index 9c685e3..f2c600f 100644
+--- a/src/main/java/kz/bay/parfume/security/JwtService.java
++++ b/src/main/java/kz/bay/parfume/security/JwtService.java
+@@ -1,8 +1,18 @@
+ package kz.bay.parfume.security;
+ 
++import io.jsonwebtoken.Claims;
++import io.jsonwebtoken.Jwts;
++import io.jsonwebtoken.security.Keys;
++import kz.bay.parfume.enums.Role;
+ import org.springframework.beans.factory.annotation.Value;
+ import org.springframework.stereotype.Service;
+ 
++import javax.crypto.SecretKey;
++import java.nio.charset.StandardCharsets;
++import java.time.Instant;
++import java.time.temporal.ChronoUnit;
++import java.util.Date;
++
+ @Service
+ public class JwtService {
+ 
+@@ -12,12 +22,35 @@ public class JwtService {
+     @Value("${app.jwt.ttl-minutes}")
+     private Long ttlMinutes;
+ 
+-    public String issueToken(String subject, String role) {
+-        // MVP implementation point: replace demo token with jjwt signed token.
+-        return "demo-token-for-%s-%s".formatted(subject, role);
++    public String issueToken(Long userId, String email, Role role) {
++        Instant now = Instant.now();
++        return Jwts.builder()
++                .subject(email)
++                .claim("userId", userId)
++                .claim("role", role.name())
++                .issuedAt(Date.from(now))
++                .expiration(Date.from(now.plus(ttlMinutes, ChronoUnit.MINUTES)))
++                .signWith(signingKey())
++                .compact();
++    }
++
++    public Claims parseClaims(String token) {
++        return Jwts.parser()
++                .verifyWith(signingKey())
++                .build()
++                .parseSignedClaims(token)
++                .getPayload();
+     }
+ 
+     public Long getTtlMinutes() {
+         return ttlMinutes;
+     }
++
++    private SecretKey signingKey() {
++        byte[] key = secret.getBytes(StandardCharsets.UTF_8);
++        if (key.length < 32) {
++            throw new IllegalStateException("JWT_SECRET должен быть минимум 32 символа");
++        }
++        return Keys.hmacShaKeyFor(key);
++    }
+ }
+diff --git a/src/main/java/kz/bay/parfume/security/SecurityUtils.java b/src/main/java/kz/bay/parfume/security/SecurityUtils.java
+new file mode 100644
+index 0000000..52ee7c4
+--- /dev/null
++++ b/src/main/java/kz/bay/parfume/security/SecurityUtils.java
+@@ -0,0 +1,24 @@
++package kz.bay.parfume.security;
++
++import org.springframework.security.core.Authentication;
++import org.springframework.security.core.context.SecurityContextHolder;
++
++import java.util.Optional;
++
++public final class SecurityUtils {
++
++    private SecurityUtils() {
++    }
++
++    public static Optional<AuthenticatedUser> currentUser() {
++        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
++        if (authentication == null || !(authentication.getPrincipal() instanceof AuthenticatedUser user)) {
++            return Optional.empty();
++        }
++        return Optional.of(user);
++    }
++
++    public static Long currentUserIdOr(Long fallbackUserId) {
++        return currentUser().map(AuthenticatedUser::id).orElse(fallbackUserId);
++    }
++}
+diff --git a/src/main/java/kz/bay/parfume/service/AuditLogService.java b/src/main/java/kz/bay/parfume/service/AuditLogService.java
+index cd15b5e..3e5270b 100644
+--- a/src/main/java/kz/bay/parfume/service/AuditLogService.java
++++ b/src/main/java/kz/bay/parfume/service/AuditLogService.java
+@@ -1,14 +1,50 @@
+ package kz.bay.parfume.service;
+ 
+ import kz.bay.parfume.dto.audit.AuditLogResponse;
++import kz.bay.parfume.entity.audit.AuditLog;
++import kz.bay.parfume.repository.AuditLogRepository;
++import lombok.RequiredArgsConstructor;
+ import org.springframework.stereotype.Service;
++import org.springframework.transaction.annotation.Propagation;
++import org.springframework.transaction.annotation.Transactional;
+ 
++import java.time.OffsetDateTime;
+ import java.util.List;
+ 
+ @Service
++@RequiredArgsConstructor
+ public class AuditLogService {
+ 
++    private final AuditLogRepository auditLogRepository;
++
++    @Transactional(readOnly = true)
+     public List<AuditLogResponse> findAll() {
+-        return List.of();
++        return auditLogRepository.findAllByOrderByCreatedAtDesc().stream()
++                .map(this::toResponse)
++                .toList();
++    }
++
++    @Transactional(propagation = Propagation.MANDATORY)
++    public void log(Long actorUserId, String action, String entityType, Long entityId, String details) {
++        AuditLog entry = new AuditLog();
++        entry.setActorUserId(actorUserId);
++        entry.setAction(action);
++        entry.setEntityType(entityType);
++        entry.setEntityId(entityId);
++        entry.setDetails(details);
++        entry.setCreatedAt(OffsetDateTime.now());
++        auditLogRepository.save(entry);
++    }
++
++    private AuditLogResponse toResponse(AuditLog log) {
++        return new AuditLogResponse(
++                log.getId(),
++                log.getActorUserId(),
++                log.getAction(),
++                log.getEntityType(),
++                log.getEntityId(),
++                log.getDetails(),
++                log.getCreatedAt()
++        );
+     }
+ }
+diff --git a/src/main/java/kz/bay/parfume/service/AuthService.java b/src/main/java/kz/bay/parfume/service/AuthService.java
+index 824565c..ef1cfc3 100644
+--- a/src/main/java/kz/bay/parfume/service/AuthService.java
++++ b/src/main/java/kz/bay/parfume/service/AuthService.java
+@@ -3,22 +3,89 @@ package kz.bay.parfume.service;
+ import kz.bay.parfume.dto.auth.AuthResponse;
+ import kz.bay.parfume.dto.auth.LoginRequest;
+ import kz.bay.parfume.dto.auth.PasswordSetupRequest;
++import kz.bay.parfume.entity.auth.PasswordSetupToken;
++import kz.bay.parfume.entity.auth.User;
++import kz.bay.parfume.enums.UserStatus;
++import kz.bay.parfume.exception.ApiException;
++import kz.bay.parfume.repository.PasswordSetupTokenRepository;
++import kz.bay.parfume.repository.UserRepository;
++import kz.bay.parfume.security.JwtService;
++import lombok.RequiredArgsConstructor;
++import org.springframework.http.HttpStatus;
++import org.springframework.security.crypto.password.PasswordEncoder;
+ import org.springframework.stereotype.Service;
++import org.springframework.transaction.annotation.Transactional;
++
++import java.nio.charset.StandardCharsets;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++import java.time.OffsetDateTime;
++import java.util.HexFormat;
+ 
+ @Service
++@RequiredArgsConstructor
+ public class AuthService {
+ 
++    private final UserRepository userRepository;
++    private final PasswordSetupTokenRepository passwordSetupTokenRepository;
++    private final PasswordEncoder passwordEncoder;
++    private final JwtService jwtService;
++    private final TelegramBotService telegramBotService;
++    private final AuditLogService auditLogService;
++
++    @Transactional
+     public AuthResponse login(LoginRequest request) {
++        User user = userRepository.findByEmailIgnoreCase(request.email())
++                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Неверный email или пароль"));
++
++        if (user.getStatus() == UserStatus.DISABLED) {
++            telegramBotService.notifyAdmins("Попытка входа отключённого пользователя: " + user.getEmail());
++            auditLogService.log(user.getId(), "LOGIN_DISABLED_USER", "USER", user.getId(), "Попытка входа отключённого пользователя");
++            throw new ApiException(HttpStatus.FORBIDDEN, "Доступ пользователя отключён");
++        }
++        if (user.getStatus() == UserStatus.PENDING_PASSWORD || user.getPasswordHash() == null) {
++            throw new ApiException(HttpStatus.FORBIDDEN, "Сначала нужно создать пароль");
++        }
++        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
++            throw new ApiException(HttpStatus.UNAUTHORIZED, "Неверный email или пароль");
++        }
++
++        auditLogService.log(user.getId(), "LOGIN_SUCCESS", "USER", user.getId(), "Успешный вход в web-приложение");
+         return new AuthResponse(
+-                "demo-jwt-token",
++                jwtService.issueToken(user.getId(), user.getEmail(), user.getRole()),
+                 "Bearer",
+-                "ADMIN",
+-                "BAY Admin"
++                user.getRole().name(),
++                user.getFullName()
+         );
+     }
+ 
++    @Transactional
+     public void setupPassword(PasswordSetupRequest request) {
+-        // MVP implementation point:
+-        // validate one-time token, hash password, activate user, notify via Telegram.
++        PasswordSetupToken token = passwordSetupTokenRepository.findByTokenHashAndUsedAtIsNull(hashToken(request.token()))
++                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Ссылка для создания пароля недействительна"));
++        if (token.getExpiresAt().isBefore(OffsetDateTime.now())) {
++            throw new ApiException(HttpStatus.BAD_REQUEST, "Срок действия ссылки истёк");
++        }
++
++        User user = userRepository.findById(token.getUserId())
++                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Пользователь не найден"));
++        user.setPasswordHash(passwordEncoder.encode(request.password()));
++        user.setStatus(UserStatus.ACTIVE);
++        userRepository.save(user);
++
++        token.setUsedAt(OffsetDateTime.now());
++        passwordSetupTokenRepository.save(token);
++
++        auditLogService.log(user.getId(), "PASSWORD_CREATED", "USER", user.getId(), "Пользователь создал пароль и активировал доступ");
++        telegramBotService.notifyUser(user.getTelegramChatId(), "Пароль создан. Теперь можно войти в web-приложение BAY Parfume.");
++    }
++
++    public String hashToken(String token) {
++        try {
++            MessageDigest digest = MessageDigest.getInstance("SHA-256");
++            return HexFormat.of().formatHex(digest.digest(token.getBytes(StandardCharsets.UTF_8)));
++        } catch (NoSuchAlgorithmException ex) {
++            throw new IllegalStateException("SHA-256 недоступен", ex);
++        }
+     }
+ }
+diff --git a/src/main/java/kz/bay/parfume/service/CashShiftService.java b/src/main/java/kz/bay/parfume/service/CashShiftService.java
+index 0e97049..dc3ebaa 100644
+--- a/src/main/java/kz/bay/parfume/service/CashShiftService.java
++++ b/src/main/java/kz/bay/parfume/service/CashShiftService.java
+@@ -3,46 +3,89 @@ package kz.bay.parfume.service;
+ import kz.bay.parfume.dto.cash.CashShiftResponse;
+ import kz.bay.parfume.dto.cash.CloseShiftRequest;
+ import kz.bay.parfume.dto.cash.OpenShiftRequest;
++import kz.bay.parfume.entity.cash.CashShift;
+ import kz.bay.parfume.enums.CashShiftStatus;
++import kz.bay.parfume.exception.ApiException;
++import kz.bay.parfume.repository.CashShiftRepository;
++import kz.bay.parfume.security.SecurityUtils;
++import kz.bay.parfume.util.MoneyUtils;
+ import lombok.RequiredArgsConstructor;
++import org.springframework.http.HttpStatus;
+ import org.springframework.stereotype.Service;
++import org.springframework.transaction.annotation.Transactional;
+ 
++import java.math.BigDecimal;
+ import java.time.OffsetDateTime;
+ 
+ @Service
+ @RequiredArgsConstructor
+ public class CashShiftService {
+ 
++    private final CashShiftRepository cashShiftRepository;
+     private final TelegramBotService telegramBotService;
++    private final AuditLogService auditLogService;
+ 
++    @Transactional(readOnly = true)
+     public CashShiftResponse getCurrentShift() {
+-        return null;
++        return cashShiftRepository.findFirstByStatusOrderByOpenedAtDesc(CashShiftStatus.OPEN)
++                .map(this::toResponse)
++                .orElse(null);
+     }
+ 
++    @Transactional
+     public CashShiftResponse open(OpenShiftRequest request) {
+-        return new CashShiftResponse(
+-                1L,
+-                request.openedByUserId(),
+-                null,
+-                CashShiftStatus.OPEN,
+-                request.openingCash(),
+-                null,
+-                OffsetDateTime.now(),
+-                null
+-        );
++        if (request.openingCash().compareTo(BigDecimal.ZERO) < 0) {
++            throw new ApiException(HttpStatus.BAD_REQUEST, "Начальная сумма не может быть отрицательной");
++        }
++        if (cashShiftRepository.existsByStatus(CashShiftStatus.OPEN)) {
++            throw new ApiException(HttpStatus.CONFLICT, "Уже есть открытая кассовая смена");
++        }
++
++        Long actorId = SecurityUtils.currentUserIdOr(request.openedByUserId());
++        CashShift shift = new CashShift();
++        shift.setOpenedByUserId(actorId);
++        shift.setStatus(CashShiftStatus.OPEN);
++        shift.setOpeningCash(MoneyUtils.tenge(request.openingCash()));
++        shift.setOpenedAt(OffsetDateTime.now());
++        CashShift saved = cashShiftRepository.save(shift);
++
++        auditLogService.log(actorId, "CASH_SHIFT_OPENED", "CASH_SHIFT", saved.getId(), "openingCash=" + saved.getOpeningCash());
++        return toResponse(saved);
+     }
+ 
++    @Transactional
+     public CashShiftResponse close(Long shiftId, CloseShiftRequest request) {
+-        telegramBotService.notifyAdmins("Касса закрыта. Смена №" + shiftId);
++        if (request.closingCash().compareTo(BigDecimal.ZERO) < 0) {
++            throw new ApiException(HttpStatus.BAD_REQUEST, "Итоговая сумма не может быть отрицательной");
++        }
++        CashShift shift = cashShiftRepository.findById(shiftId)
++                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Кассовая смена не найдена"));
++        if (shift.getStatus() == CashShiftStatus.CLOSED) {
++            throw new ApiException(HttpStatus.CONFLICT, "Кассовая смена уже закрыта");
++        }
++
++        Long actorId = SecurityUtils.currentUserIdOr(request.closedByUserId());
++        shift.setClosedByUserId(actorId);
++        shift.setClosingCash(MoneyUtils.tenge(request.closingCash()));
++        shift.setClosedAt(OffsetDateTime.now());
++        shift.setStatus(CashShiftStatus.CLOSED);
++        CashShift saved = cashShiftRepository.save(shift);
++
++        auditLogService.log(actorId, "CASH_SHIFT_CLOSED", "CASH_SHIFT", saved.getId(), "closingCash=" + saved.getClosingCash() + "; comment=" + request.comment());
++        telegramBotService.notifyAdmins("Касса закрыта. Смена №" + saved.getId() + ", итоговая сумма: " + saved.getClosingCash());
++        return toResponse(saved);
++    }
++
++    private CashShiftResponse toResponse(CashShift shift) {
+         return new CashShiftResponse(
+-                shiftId,
+-                1L,
+-                request.closedByUserId(),
+-                CashShiftStatus.CLOSED,
+-                request.closingCash(),
+-                request.closingCash(),
+-                OffsetDateTime.now().minusHours(8),
+-                OffsetDateTime.now()
++                shift.getId(),
++                shift.getOpenedByUserId(),
++                shift.getClosedByUserId(),
++                shift.getStatus(),
++                shift.getOpeningCash(),
++                shift.getClosingCash(),
++                shift.getOpenedAt(),
++                shift.getClosedAt()
+         );
+     }
+ }
+diff --git a/src/main/java/kz/bay/parfume/service/ExpenseService.java b/src/main/java/kz/bay/parfume/service/ExpenseService.java
+index 5ee4f11..0b0c924 100644
+--- a/src/main/java/kz/bay/parfume/service/ExpenseService.java
++++ b/src/main/java/kz/bay/parfume/service/ExpenseService.java
+@@ -2,9 +2,17 @@ package kz.bay.parfume.service;
+ 
+ import kz.bay.parfume.dto.expense.ExpenseRequest;
+ import kz.bay.parfume.dto.expense.ExpenseResponse;
++import kz.bay.parfume.entity.expense.Expense;
++import kz.bay.parfume.exception.ApiException;
++import kz.bay.parfume.repository.ExpenseRepository;
++import kz.bay.parfume.security.SecurityUtils;
++import kz.bay.parfume.util.MoneyUtils;
+ import lombok.RequiredArgsConstructor;
++import org.springframework.http.HttpStatus;
+ import org.springframework.stereotype.Service;
++import org.springframework.transaction.annotation.Transactional;
+ 
++import java.math.BigDecimal;
+ import java.time.OffsetDateTime;
+ import java.util.List;
+ 
+@@ -12,22 +20,47 @@ import java.util.List;
+ @RequiredArgsConstructor
+ public class ExpenseService {
+ 
++    private final ExpenseRepository expenseRepository;
+     private final TelegramBotService telegramBotService;
++    private final AuditLogService auditLogService;
+ 
++    @Transactional(readOnly = true)
+     public List<ExpenseResponse> findAll() {
+-        return List.of();
++        return expenseRepository.findAllByOrderByCreatedAtDesc().stream()
++                .map(this::toResponse)
++                .toList();
+     }
+ 
++    @Transactional
+     public ExpenseResponse create(ExpenseRequest request) {
+-        telegramBotService.notifyAdmins("Добавлен расход: " + request.title() + " — " + request.amount() + " ₸");
++        if (request.amount().compareTo(BigDecimal.ZERO) <= 0) {
++            throw new ApiException(HttpStatus.BAD_REQUEST, "Сумма расхода должна быть больше нуля");
++        }
++        Long actorId = SecurityUtils.currentUserIdOr(request.createdByUserId());
++
++        Expense expense = new Expense();
++        expense.setTitle(request.title().trim());
++        expense.setCategory(request.category().trim());
++        expense.setAmount(MoneyUtils.tenge(request.amount()));
++        expense.setComment(request.comment());
++        expense.setCreatedByUserId(actorId);
++        expense.setCreatedAt(OffsetDateTime.now());
++        Expense saved = expenseRepository.save(expense);
++
++        auditLogService.log(actorId, "EXPENSE_CREATED", "EXPENSE", saved.getId(), saved.getTitle() + " — " + saved.getAmount());
++        telegramBotService.notifyAdmins("Добавлен расход: " + saved.getTitle() + " — " + saved.getAmount() + " ₸");
++        return toResponse(saved);
++    }
++
++    private ExpenseResponse toResponse(Expense expense) {
+         return new ExpenseResponse(
+-                1L,
+-                request.title(),
+-                request.category(),
+-                request.amount(),
+-                request.comment(),
+-                request.createdByUserId(),
+-                OffsetDateTime.now()
++                expense.getId(),
++                expense.getTitle(),
++                expense.getCategory(),
++                expense.getAmount(),
++                expense.getComment(),
++                expense.getCreatedByUserId(),
++                expense.getCreatedAt()
+         );
+     }
+ }
+diff --git a/src/main/java/kz/bay/parfume/service/InitialAdminSeeder.java b/src/main/java/kz/bay/parfume/service/InitialAdminSeeder.java
+new file mode 100644
+index 0000000..87a0ab4
+--- /dev/null
++++ b/src/main/java/kz/bay/parfume/service/InitialAdminSeeder.java
+@@ -0,0 +1,51 @@
++package kz.bay.parfume.service;
++
++import kz.bay.parfume.entity.auth.User;
++import kz.bay.parfume.enums.Role;
++import kz.bay.parfume.enums.UserStatus;
++import kz.bay.parfume.repository.UserRepository;
++import lombok.RequiredArgsConstructor;
++import lombok.extern.slf4j.Slf4j;
++import org.springframework.beans.factory.annotation.Value;
++import org.springframework.boot.CommandLineRunner;
++import org.springframework.security.crypto.password.PasswordEncoder;
++import org.springframework.stereotype.Component;
++import org.springframework.util.StringUtils;
++
++@Slf4j
++@Component
++@RequiredArgsConstructor
++public class InitialAdminSeeder implements CommandLineRunner {
++
++    private final UserRepository userRepository;
++    private final PasswordEncoder passwordEncoder;
++
++    @Value("${app.initial-admin.email:}")
++    private String email;
++
++    @Value("${app.initial-admin.password:}")
++    private String password;
++
++    @Value("${app.initial-admin.full-name:BAY Admin}")
++    private String fullName;
++
++    @Override
++    public void run(String... args) {
++        if (!StringUtils.hasText(email) || !StringUtils.hasText(password)) {
++            log.info("Initial admin seeding skipped: app.initial-admin.email/password are empty");
++            return;
++        }
++        if (userRepository.existsByEmailIgnoreCase(email)) {
++            return;
++        }
++
++        User admin = new User();
++        admin.setFullName(fullName);
++        admin.setEmail(email.trim().toLowerCase());
++        admin.setPasswordHash(passwordEncoder.encode(password));
++        admin.setRole(Role.ADMIN);
++        admin.setStatus(UserStatus.ACTIVE);
++        userRepository.save(admin);
++        log.info("Initial admin created: {}", admin.getEmail());
++    }
++}
+diff --git a/src/main/java/kz/bay/parfume/service/PerfumeService.java b/src/main/java/kz/bay/parfume/service/PerfumeService.java
+index c958e0f..7f3bf59 100644
+--- a/src/main/java/kz/bay/parfume/service/PerfumeService.java
++++ b/src/main/java/kz/bay/parfume/service/PerfumeService.java
+@@ -3,64 +3,129 @@ package kz.bay.parfume.service;
+ import kz.bay.parfume.dto.perfume.PerfumeRequest;
+ import kz.bay.parfume.dto.perfume.PerfumeResponse;
+ import kz.bay.parfume.dto.perfume.StockAdjustmentRequest;
++import kz.bay.parfume.entity.perfume.Perfume;
+ import kz.bay.parfume.enums.PerfumeStatus;
++import kz.bay.parfume.exception.ApiException;
++import kz.bay.parfume.repository.PerfumeRepository;
++import kz.bay.parfume.security.SecurityUtils;
++import kz.bay.parfume.util.MoneyUtils;
++import lombok.RequiredArgsConstructor;
++import org.springframework.http.HttpStatus;
+ import org.springframework.stereotype.Service;
++import org.springframework.transaction.annotation.Transactional;
+ 
+ import java.math.BigDecimal;
+ import java.util.List;
+ 
+ @Service
++@RequiredArgsConstructor
+ public class PerfumeService {
+ 
++    private final PerfumeRepository perfumeRepository;
++    private final AuditLogService auditLogService;
++    private final TelegramBotService telegramBotService;
++
++    @Transactional(readOnly = true)
+     public List<PerfumeResponse> findAll() {
+-        return List.of(
+-                new PerfumeResponse(1L, "Maison Francis Kurkdjian", "Baccarat Rouge 540", 70,
+-                        "MFK-BR540-70", new BigDecimal("95000"), new BigDecimal("148000"),
+-                        8, 3, PerfumeStatus.ACTIVE)
+-        );
++        return perfumeRepository.findAllByOrderByBrandAscNameAsc().stream()
++                .map(this::toResponse)
++                .toList();
+     }
+ 
++    @Transactional(readOnly = true)
+     public PerfumeResponse findById(Long id) {
+-        return new PerfumeResponse(id, "Demo Brand", "Demo Perfume", 100,
+-                "DEMO-" + id, BigDecimal.ZERO, BigDecimal.ZERO, 0, 1, PerfumeStatus.ACTIVE);
++        return perfumeRepository.findById(id)
++                .map(this::toResponse)
++                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Парфюм не найден"));
+     }
+ 
++    @Transactional
+     public PerfumeResponse create(PerfumeRequest request) {
+-        return toResponse(1L, request);
++        validatePrices(request.purchasePrice(), request.salePrice());
++        if (perfumeRepository.existsBySkuIgnoreCase(request.sku())) {
++            throw new ApiException(HttpStatus.CONFLICT, "Парфюм с таким SKU уже существует");
++        }
++
++        Perfume perfume = new Perfume();
++        applyRequest(perfume, request);
++        perfume.setStatus(PerfumeStatus.ACTIVE);
++        Perfume saved = perfumeRepository.save(perfume);
++
++        auditLogService.log(SecurityUtils.currentUserIdOr(null), "PERFUME_CREATED", "PERFUME", saved.getId(), saved.getBrand() + " " + saved.getName());
++        notifyIfLowStock(saved);
++        return toResponse(saved);
+     }
+ 
++    @Transactional
+     public PerfumeResponse update(Long id, PerfumeRequest request) {
+-        return toResponse(id, request);
++        validatePrices(request.purchasePrice(), request.salePrice());
++        Perfume perfume = perfumeRepository.findById(id)
++                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Парфюм не найден"));
++        perfumeRepository.findBySku(request.sku())
++                .filter(existing -> !existing.getId().equals(id))
++                .ifPresent(existing -> {
++                    throw new ApiException(HttpStatus.CONFLICT, "Парфюм с таким SKU уже существует");
++                });
++
++        applyRequest(perfume, request);
++        Perfume saved = perfumeRepository.save(perfume);
++
++        auditLogService.log(SecurityUtils.currentUserIdOr(null), "PERFUME_UPDATED", "PERFUME", saved.getId(), saved.getBrand() + " " + saved.getName());
++        notifyIfLowStock(saved);
++        return toResponse(saved);
+     }
+ 
++    @Transactional
+     public PerfumeResponse adjustStock(Long id, StockAdjustmentRequest request) {
+-        PerfumeResponse current = findById(id);
+-        return new PerfumeResponse(
+-                current.id(),
+-                current.brand(),
+-                current.name(),
+-                current.volumeMl(),
+-                current.sku(),
+-                current.purchasePrice(),
+-                current.salePrice(),
+-                Math.max(0, current.stockQuantity() + request.delta()),
+-                current.minStockQuantity(),
+-                current.status()
+-        );
++        Perfume perfume = perfumeRepository.findByIdForUpdate(id)
++                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Парфюм не найден"));
++        int nextStock = perfume.getStockQuantity() + request.delta();
++        if (nextStock < 0) {
++            throw new ApiException(HttpStatus.BAD_REQUEST, "Остаток не может быть отрицательным");
++        }
++        perfume.setStockQuantity(nextStock);
++        Perfume saved = perfumeRepository.save(perfume);
++
++        auditLogService.log(SecurityUtils.currentUserIdOr(null), "PERFUME_STOCK_ADJUSTED", "PERFUME", saved.getId(), "delta=" + request.delta() + "; reason=" + request.reason());
++        notifyIfLowStock(saved);
++        return toResponse(saved);
++    }
++
++    private void applyRequest(Perfume perfume, PerfumeRequest request) {
++        perfume.setBrand(request.brand().trim());
++        perfume.setName(request.name().trim());
++        perfume.setVolumeMl(request.volumeMl());
++        perfume.setSku(request.sku().trim().toUpperCase());
++        perfume.setPurchasePrice(MoneyUtils.tenge(request.purchasePrice()));
++        perfume.setSalePrice(MoneyUtils.tenge(request.salePrice()));
++        perfume.setStockQuantity(request.stockQuantity());
++        perfume.setMinStockQuantity(request.minStockQuantity());
++    }
++
++    private void validatePrices(BigDecimal purchasePrice, BigDecimal salePrice) {
++        if (purchasePrice.compareTo(BigDecimal.ZERO) < 0 || salePrice.compareTo(BigDecimal.ZERO) < 0) {
++            throw new ApiException(HttpStatus.BAD_REQUEST, "Цена не может быть отрицательной");
++        }
++    }
++
++    private void notifyIfLowStock(Perfume perfume) {
++        if (perfume.getStockQuantity() <= perfume.getMinStockQuantity()) {
++            telegramBotService.notifyAdmins("Низкий остаток: " + perfume.getBrand() + " " + perfume.getName() + " — " + perfume.getStockQuantity() + " шт.");
++        }
+     }
+ 
+-    private PerfumeResponse toResponse(Long id, PerfumeRequest request) {
++    private PerfumeResponse toResponse(Perfume perfume) {
+         return new PerfumeResponse(
+-                id,
+-                request.brand(),
+-                request.name(),
+-                request.volumeMl(),
+-                request.sku(),
+-                request.purchasePrice(),
+-                request.salePrice(),
+-                request.stockQuantity(),
+-                request.minStockQuantity(),
+-                PerfumeStatus.ACTIVE
++                perfume.getId(),
++                perfume.getBrand(),
++                perfume.getName(),
++                perfume.getVolumeMl(),
++                perfume.getSku(),
++                perfume.getPurchasePrice(),
++                perfume.getSalePrice(),
++                perfume.getStockQuantity(),
++                perfume.getMinStockQuantity(),
++                perfume.getStatus()
+         );
+     }
+ }
+diff --git a/src/main/java/kz/bay/parfume/service/RegistrationService.java b/src/main/java/kz/bay/parfume/service/RegistrationService.java
+index d64d526..f4fa59a 100644
+--- a/src/main/java/kz/bay/parfume/service/RegistrationService.java
++++ b/src/main/java/kz/bay/parfume/service/RegistrationService.java
+@@ -3,42 +3,133 @@ package kz.bay.parfume.service;
+ import kz.bay.parfume.dto.registration.RegistrationDecisionRequest;
+ import kz.bay.parfume.dto.registration.RegistrationRequestResponse;
+ import kz.bay.parfume.dto.registration.TelegramRegistrationRequest;
++import kz.bay.parfume.entity.auth.PasswordSetupToken;
++import kz.bay.parfume.entity.auth.RegistrationRequest;
++import kz.bay.parfume.entity.auth.User;
+ import kz.bay.parfume.enums.RegistrationStatus;
++import kz.bay.parfume.enums.UserStatus;
++import kz.bay.parfume.exception.ApiException;
++import kz.bay.parfume.repository.PasswordSetupTokenRepository;
++import kz.bay.parfume.repository.RegistrationRequestRepository;
++import kz.bay.parfume.repository.UserRepository;
++import kz.bay.parfume.security.SecurityUtils;
+ import lombok.RequiredArgsConstructor;
++import org.springframework.beans.factory.annotation.Value;
++import org.springframework.http.HttpStatus;
+ import org.springframework.stereotype.Service;
++import org.springframework.transaction.annotation.Transactional;
+ 
+ import java.time.OffsetDateTime;
+ import java.util.List;
++import java.util.UUID;
+ 
+ @Service
+ @RequiredArgsConstructor
+ public class RegistrationService {
+ 
++    private final RegistrationRequestRepository registrationRequestRepository;
++    private final UserRepository userRepository;
++    private final PasswordSetupTokenRepository passwordSetupTokenRepository;
++    private final AuthService authService;
+     private final TelegramBotService telegramBotService;
++    private final AuditLogService auditLogService;
+ 
++    @Value("${app.frontend-origin}")
++    private String frontendOrigin;
++
++    @Transactional
+     public RegistrationRequestResponse createFromTelegram(TelegramRegistrationRequest request) {
+-        telegramBotService.notifyAdmins("Новая заявка на регистрацию: " + request.fullName());
+-        return new RegistrationRequestResponse(
+-                1L,
+-                request.fullName(),
+-                request.phone(),
+-                request.email(),
+-                request.requestedRole(),
+-                RegistrationStatus.PENDING,
+-                request.telegramChatId(),
+-                OffsetDateTime.now()
+-        );
++        if (userRepository.existsByEmailIgnoreCase(request.email())) {
++            throw new ApiException(HttpStatus.CONFLICT, "Пользователь с таким email уже существует");
++        }
++        if (registrationRequestRepository.existsByEmailIgnoreCaseAndStatus(request.email(), RegistrationStatus.PENDING)) {
++            throw new ApiException(HttpStatus.CONFLICT, "Заявка с таким email уже ожидает проверки");
++        }
++
++        RegistrationRequest registration = new RegistrationRequest();
++        registration.setFullName(request.fullName().trim());
++        registration.setPhone(request.phone());
++        registration.setEmail(request.email().trim().toLowerCase());
++        registration.setRequestedRole(request.requestedRole());
++        registration.setStatus(RegistrationStatus.PENDING);
++        registration.setTelegramChatId(request.telegramChatId());
++        RegistrationRequest saved = registrationRequestRepository.save(registration);
++
++        telegramBotService.notifyAdmins("Новая заявка на регистрацию: " + saved.getFullName() + " (" + saved.getRequestedRole() + ")");
++        telegramBotService.notifyUser(saved.getTelegramChatId(), "Заявка отправлена на проверку ADMIN.");
++        auditLogService.log(null, "REGISTRATION_REQUEST_CREATED", "REGISTRATION_REQUEST", saved.getId(), saved.getEmail());
++        return toResponse(saved);
+     }
+ 
++    @Transactional(readOnly = true)
+     public List<RegistrationRequestResponse> getPendingRequests() {
+-        return List.of();
++        return registrationRequestRepository.findAllByStatusOrderByCreatedAtDesc(RegistrationStatus.PENDING).stream()
++                .map(this::toResponse)
++                .toList();
+     }
+ 
++    @Transactional
+     public void approve(Long requestId, RegistrationDecisionRequest request) {
+-        telegramBotService.notifyUser(String.valueOf(requestId), "Регистрация подтверждена. Создайте пароль по ссылке из web-приложения.");
++        RegistrationRequest registration = registrationRequestRepository.findById(requestId)
++                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Заявка не найдена"));
++        if (registration.getStatus() != RegistrationStatus.PENDING) {
++            throw new ApiException(HttpStatus.CONFLICT, "Заявка уже обработана");
++        }
++        if (userRepository.existsByEmailIgnoreCase(registration.getEmail())) {
++            throw new ApiException(HttpStatus.CONFLICT, "Пользователь с таким email уже существует");
++        }
++
++        User user = new User();
++        user.setFullName(registration.getFullName());
++        user.setPhone(registration.getPhone());
++        user.setEmail(registration.getEmail().toLowerCase());
++        user.setRole(registration.getRequestedRole());
++        user.setStatus(UserStatus.PENDING_PASSWORD);
++        user.setTelegramChatId(registration.getTelegramChatId());
++        User savedUser = userRepository.save(user);
++
++        registration.setStatus(RegistrationStatus.APPROVED);
++        registration.setAdminComment(request.adminComment());
++        registrationRequestRepository.save(registration);
++
++        String rawToken = UUID.randomUUID().toString() + UUID.randomUUID();
++        PasswordSetupToken token = new PasswordSetupToken();
++        token.setUserId(savedUser.getId());
++        token.setTokenHash(authService.hashToken(rawToken));
++        token.setCreatedAt(OffsetDateTime.now());
++        token.setExpiresAt(OffsetDateTime.now().plusHours(24));
++        passwordSetupTokenRepository.save(token);
++
++        String passwordLink = frontendOrigin + "/password/setup?token=" + rawToken;
++        telegramBotService.notifyUser(registration.getTelegramChatId(), "Регистрация подтверждена. Создайте пароль: " + passwordLink);
++        auditLogService.log(SecurityUtils.currentUserIdOr(null), "REGISTRATION_APPROVED", "REGISTRATION_REQUEST", registration.getId(), "createdUserId=" + savedUser.getId());
+     }
+ 
++    @Transactional
+     public void reject(Long requestId, RegistrationDecisionRequest request) {
+-        telegramBotService.notifyUser(String.valueOf(requestId), "Регистрация отклонена.");
++        RegistrationRequest registration = registrationRequestRepository.findById(requestId)
++                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Заявка не найдена"));
++        if (registration.getStatus() != RegistrationStatus.PENDING) {
++            throw new ApiException(HttpStatus.CONFLICT, "Заявка уже обработана");
++        }
++        registration.setStatus(RegistrationStatus.REJECTED);
++        registration.setAdminComment(request.adminComment());
++        registrationRequestRepository.save(registration);
++
++        telegramBotService.notifyUser(registration.getTelegramChatId(), "Регистрация отклонена." + (request.adminComment() == null ? "" : " Причина: " + request.adminComment()));
++        auditLogService.log(SecurityUtils.currentUserIdOr(null), "REGISTRATION_REJECTED", "REGISTRATION_REQUEST", registration.getId(), request.adminComment());
++    }
++
++    private RegistrationRequestResponse toResponse(RegistrationRequest request) {
++        return new RegistrationRequestResponse(
++                request.getId(),
++                request.getFullName(),
++                request.getPhone(),
++                request.getEmail(),
++                request.getRequestedRole(),
++                request.getStatus(),
++                request.getTelegramChatId(),
++                request.getCreatedAt()
++        );
+     }
+ }
+diff --git a/src/main/java/kz/bay/parfume/service/ReportService.java b/src/main/java/kz/bay/parfume/service/ReportService.java
+index 6c42b47..fcf37ba 100644
+--- a/src/main/java/kz/bay/parfume/service/ReportService.java
++++ b/src/main/java/kz/bay/parfume/service/ReportService.java
+@@ -1,22 +1,58 @@
+ package kz.bay.parfume.service;
+ 
+ import kz.bay.parfume.dto.report.DailyReportResponse;
++import kz.bay.parfume.entity.expense.Expense;
++import kz.bay.parfume.entity.sale.Sale;
++import kz.bay.parfume.entity.sale.SaleItem;
++import kz.bay.parfume.repository.ExpenseRepository;
++import kz.bay.parfume.repository.SaleItemRepository;
++import kz.bay.parfume.repository.SaleRepository;
++import lombok.RequiredArgsConstructor;
+ import org.springframework.stereotype.Service;
++import org.springframework.transaction.annotation.Transactional;
+ 
+ import java.math.BigDecimal;
+ import java.time.LocalDate;
++import java.time.LocalTime;
++import java.time.OffsetDateTime;
++import java.time.ZoneOffset;
++import java.util.List;
+ 
+ @Service
++@RequiredArgsConstructor
+ public class ReportService {
+ 
++    private final SaleRepository saleRepository;
++    private final SaleItemRepository saleItemRepository;
++    private final ExpenseRepository expenseRepository;
++
++    @Transactional(readOnly = true)
+     public DailyReportResponse getDailyReport(LocalDate date) {
++        OffsetDateTime start = date.atStartOfDay().atOffset(ZoneOffset.UTC);
++        OffsetDateTime end = date.atTime(LocalTime.MAX).atOffset(ZoneOffset.UTC);
++
++        List<Sale> sales = saleRepository.findAllByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
++        List<Long> saleIds = sales.stream().map(Sale::getId).toList();
++        List<SaleItem> items = saleIds.isEmpty() ? List.of() : saleItemRepository.findAllBySaleIdIn(saleIds);
++        List<Expense> expenses = expenseRepository.findAllByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
++
++        BigDecimal revenue = sales.stream()
++                .map(Sale::getTotalAmount)
++                .reduce(BigDecimal.ZERO, BigDecimal::add);
++        BigDecimal expenseTotal = expenses.stream()
++                .map(Expense::getAmount)
++                .reduce(BigDecimal.ZERO, BigDecimal::add);
++        int soldItems = items.stream()
++                .mapToInt(SaleItem::getQuantity)
++                .sum();
++
+         return new DailyReportResponse(
+                 date,
+-                0L,
+-                BigDecimal.ZERO,
+-                BigDecimal.ZERO,
+-                BigDecimal.ZERO,
+-                0
++                (long) sales.size(),
++                revenue,
++                expenseTotal,
++                revenue.subtract(expenseTotal),
++                soldItems
+         );
+     }
+ }
+diff --git a/src/main/java/kz/bay/parfume/service/SaleService.java b/src/main/java/kz/bay/parfume/service/SaleService.java
+index 8118b80..8124e3a 100644
+--- a/src/main/java/kz/bay/parfume/service/SaleService.java
++++ b/src/main/java/kz/bay/parfume/service/SaleService.java
+@@ -2,7 +2,21 @@ package kz.bay.parfume.service;
+ 
+ import kz.bay.parfume.dto.sale.SaleRequest;
+ import kz.bay.parfume.dto.sale.SaleResponse;
++import kz.bay.parfume.entity.cash.CashShift;
++import kz.bay.parfume.entity.perfume.Perfume;
++import kz.bay.parfume.entity.sale.Sale;
++import kz.bay.parfume.entity.sale.SaleItem;
++import kz.bay.parfume.enums.CashShiftStatus;
++import kz.bay.parfume.enums.PerfumeStatus;
++import kz.bay.parfume.exception.ApiException;
++import kz.bay.parfume.repository.CashShiftRepository;
++import kz.bay.parfume.repository.PerfumeRepository;
++import kz.bay.parfume.repository.SaleItemRepository;
++import kz.bay.parfume.repository.SaleRepository;
++import kz.bay.parfume.security.SecurityUtils;
++import kz.bay.parfume.util.MoneyUtils;
+ import lombok.RequiredArgsConstructor;
++import org.springframework.http.HttpStatus;
+ import org.springframework.stereotype.Service;
+ import org.springframework.transaction.annotation.Transactional;
+ 
+@@ -14,22 +28,84 @@ import java.util.List;
+ @RequiredArgsConstructor
+ public class SaleService {
+ 
++    private final SaleRepository saleRepository;
++    private final SaleItemRepository saleItemRepository;
++    private final CashShiftRepository cashShiftRepository;
++    private final PerfumeRepository perfumeRepository;
+     private final TelegramBotService telegramBotService;
++    private final AuditLogService auditLogService;
+ 
++    @Transactional(readOnly = true)
+     public List<SaleResponse> findAll() {
+-        return List.of();
++        return saleRepository.findAllByOrderByCreatedAtDesc().stream()
++                .map(this::toResponse)
++                .toList();
+     }
+ 
+     @Transactional
+     public SaleResponse create(SaleRequest request) {
+-        // MVP implementation point:
+-        // 1. validate open shift
+-        // 2. lock perfume rows
+-        // 3. decrease stock
+-        // 4. save sale + sale_items
+-        // 5. write audit_log
+-        // 6. notify admin if any perfume is below minimum stock
+-        telegramBotService.notifyAdmins("Проведена продажа в смене №" + request.shiftId());
+-        return new SaleResponse(1L, request.shiftId(), request.traderId(), request.paymentMethod(), BigDecimal.ZERO, OffsetDateTime.now());
++        CashShift shift = cashShiftRepository.findById(request.shiftId())
++                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Кассовая смена не найдена"));
++        if (shift.getStatus() != CashShiftStatus.OPEN) {
++            throw new ApiException(HttpStatus.CONFLICT, "Продажу можно провести только в открытой смене");
++        }
++
++        Long traderId = SecurityUtils.currentUserIdOr(request.traderId());
++        BigDecimal total = BigDecimal.ZERO;
++
++        Sale sale = new Sale();
++        sale.setShiftId(shift.getId());
++        sale.setTraderId(traderId);
++        sale.setPaymentMethod(request.paymentMethod());
++        sale.setTotalAmount(BigDecimal.ZERO);
++        sale.setCreatedAt(OffsetDateTime.now());
++        Sale savedSale = saleRepository.save(sale);
++
++        for (var itemRequest : request.items()) {
++            Perfume perfume = perfumeRepository.findByIdForUpdate(itemRequest.perfumeId())
++                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Парфюм не найден: " + itemRequest.perfumeId()));
++            if (perfume.getStatus() != PerfumeStatus.ACTIVE) {
++                throw new ApiException(HttpStatus.BAD_REQUEST, "Парфюм архивирован: " + perfume.getSku());
++            }
++            if (perfume.getStockQuantity() < itemRequest.quantity()) {
++                throw new ApiException(HttpStatus.BAD_REQUEST, "Недостаточно остатка по SKU " + perfume.getSku());
++            }
++
++            BigDecimal unitPrice = MoneyUtils.tenge(perfume.getSalePrice());
++            BigDecimal lineTotal = unitPrice.multiply(BigDecimal.valueOf(itemRequest.quantity()));
++            total = total.add(lineTotal);
++
++            SaleItem item = new SaleItem();
++            item.setSaleId(savedSale.getId());
++            item.setPerfumeId(perfume.getId());
++            item.setQuantity(itemRequest.quantity());
++            item.setUnitPrice(unitPrice);
++            saleItemRepository.save(item);
++
++            perfume.setStockQuantity(perfume.getStockQuantity() - itemRequest.quantity());
++            perfumeRepository.save(perfume);
++
++            if (perfume.getStockQuantity() <= perfume.getMinStockQuantity()) {
++                telegramBotService.notifyAdmins("Низкий остаток после продажи: " + perfume.getBrand() + " " + perfume.getName() + " — " + perfume.getStockQuantity() + " шт.");
++            }
++        }
++
++        savedSale.setTotalAmount(MoneyUtils.tenge(total));
++        Sale completedSale = saleRepository.save(savedSale);
++
++        auditLogService.log(traderId, "SALE_CREATED", "SALE", completedSale.getId(), "shiftId=" + shift.getId() + "; total=" + completedSale.getTotalAmount());
++        telegramBotService.notifyAdmins("Проведена продажа в смене №" + request.shiftId() + " на сумму " + completedSale.getTotalAmount());
++        return toResponse(completedSale);
++    }
++
++    private SaleResponse toResponse(Sale sale) {
++        return new SaleResponse(
++                sale.getId(),
++                sale.getShiftId(),
++                sale.getTraderId(),
++                sale.getPaymentMethod(),
++                sale.getTotalAmount(),
++                sale.getCreatedAt()
++        );
+     }
+ }
+diff --git a/src/main/java/kz/bay/parfume/service/TelegramBotService.java b/src/main/java/kz/bay/parfume/service/TelegramBotService.java
+index 70d94ae..0e0705f 100644
+--- a/src/main/java/kz/bay/parfume/service/TelegramBotService.java
++++ b/src/main/java/kz/bay/parfume/service/TelegramBotService.java
+@@ -4,6 +4,8 @@ import kz.bay.parfume.config.TelegramProperties;
+ import lombok.RequiredArgsConstructor;
+ import lombok.extern.slf4j.Slf4j;
+ import org.springframework.stereotype.Service;
++import org.springframework.util.StringUtils;
++import org.springframework.web.client.RestClient;
+ 
+ @Slf4j
+ @Service
+@@ -11,12 +13,40 @@ import org.springframework.stereotype.Service;
+ public class TelegramBotService {
+ 
+     private final TelegramProperties properties;
++    private final RestClient.Builder restClientBuilder;
+ 
+     public void notifyAdmins(String message) {
+-        log.info("Telegram admin notification to {}: {}", properties.adminChatIds(), message);
++        if (!StringUtils.hasText(properties.adminChatIds())) {
++            log.info("Telegram admin notification skipped, admin chat ids are empty: {}", message);
++            return;
++        }
++        for (String chatId : properties.adminChatIds().split(",")) {
++            notifyUser(chatId.trim(), message);
++        }
+     }
+ 
+     public void notifyUser(String chatId, String message) {
+-        log.info("Telegram user notification to {}: {}", chatId, message);
++        if (!StringUtils.hasText(chatId)) {
++            log.info("Telegram notification skipped, chatId is empty: {}", message);
++            return;
++        }
++        if (!StringUtils.hasText(properties.botToken())) {
++            log.info("Telegram notification to {}: {}", chatId, message);
++            return;
++        }
++
++        try {
++            restClientBuilder.build()
++                    .post()
++                    .uri("https://api.telegram.org/bot{token}/sendMessage", properties.botToken())
++                    .body(new SendMessageRequest(chatId, message))
++                    .retrieve()
++                    .toBodilessEntity();
++        } catch (RuntimeException ex) {
++            log.warn("Telegram notification failed for chatId={}: {}", chatId, ex.getMessage());
++        }
++    }
++
++    private record SendMessageRequest(String chat_id, String text) {
+     }
+ }
+diff --git a/src/main/java/kz/bay/parfume/service/WorkerService.java b/src/main/java/kz/bay/parfume/service/WorkerService.java
+index 61b0d38..ff77f5f 100644
+--- a/src/main/java/kz/bay/parfume/service/WorkerService.java
++++ b/src/main/java/kz/bay/parfume/service/WorkerService.java
+@@ -2,10 +2,15 @@ package kz.bay.parfume.service;
+ 
+ import kz.bay.parfume.dto.auth.UserStatusUpdateRequest;
+ import kz.bay.parfume.dto.auth.WorkerResponse;
+-import kz.bay.parfume.enums.Role;
++import kz.bay.parfume.entity.auth.User;
+ import kz.bay.parfume.enums.UserStatus;
++import kz.bay.parfume.exception.ApiException;
++import kz.bay.parfume.repository.UserRepository;
++import kz.bay.parfume.security.SecurityUtils;
+ import lombok.RequiredArgsConstructor;
++import org.springframework.http.HttpStatus;
+ import org.springframework.stereotype.Service;
++import org.springframework.transaction.annotation.Transactional;
+ 
+ import java.util.List;
+ 
+@@ -13,18 +18,39 @@ import java.util.List;
+ @RequiredArgsConstructor
+ public class WorkerService {
+ 
++    private final UserRepository userRepository;
+     private final TelegramBotService telegramBotService;
++    private final AuditLogService auditLogService;
+ 
++    @Transactional(readOnly = true)
+     public List<WorkerResponse> findAll() {
+-        return List.of(
+-                new WorkerResponse(1L, "BAY Admin", "+7 700 000 00 00", "admin@bay.kz", Role.ADMIN, UserStatus.ACTIVE)
+-        );
++        return userRepository.findAllByOrderByCreatedAtDesc().stream()
++                .map(this::toResponse)
++                .toList();
+     }
+ 
++    @Transactional
+     public WorkerResponse updateStatus(Long userId, UserStatusUpdateRequest request) {
++        User user = userRepository.findById(userId)
++                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Сотрудник не найден"));
++        user.setStatus(request.status());
++        User saved = userRepository.save(user);
++
+         if (request.status() == UserStatus.DISABLED) {
+-            telegramBotService.notifyUser(String.valueOf(userId), "Ваш доступ отключён.");
++            telegramBotService.notifyUser(saved.getTelegramChatId(), "Ваш доступ отключён." + (request.reason() == null ? "" : " Причина: " + request.reason()));
+         }
+-        return new WorkerResponse(userId, "Demo User", null, "demo@bay.kz", Role.TRADER, request.status());
++        auditLogService.log(SecurityUtils.currentUserIdOr(null), "USER_STATUS_UPDATED", "USER", saved.getId(), "status=" + saved.getStatus() + "; reason=" + request.reason());
++        return toResponse(saved);
++    }
++
++    private WorkerResponse toResponse(User user) {
++        return new WorkerResponse(
++                user.getId(),
++                user.getFullName(),
++                user.getPhone(),
++                user.getEmail(),
++                user.getRole(),
++                user.getStatus()
++        );
+     }
+ }
+diff --git a/src/main/resources/application.yml b/src/main/resources/application.yml
+index 31d754c..d50d339 100644
+--- a/src/main/resources/application.yml
++++ b/src/main/resources/application.yml
+@@ -31,8 +31,12 @@ springdoc:
+ app:
+   frontend-origin: ${FRONTEND_ORIGIN:http://localhost:5174}
+   jwt:
+-    secret: ${JWT_SECRET:replace-with-long-random-secret}
++    secret: ${JWT_SECRET:replace-with-long-random-secret-for-dev-only}
+     ttl-minutes: ${JWT_TTL_MINUTES:720}
+   telegram:
+     bot-token: ${TELEGRAM_BOT_TOKEN:}
+     admin-chat-ids: ${TELEGRAM_ADMIN_CHAT_IDS:}
++  initial-admin:
++    email: ${INITIAL_ADMIN_EMAIL:}
++    password: ${INITIAL_ADMIN_PASSWORD:}
++    full-name: ${INITIAL_ADMIN_FULL_NAME:BAY Admin}
+diff --git a/src/main/resources/db/changelog/db.changelog-master.yaml b/src/main/resources/db/changelog/db.changelog-master.yaml
+index b3a9e65..223caa3 100644
+--- a/src/main/resources/db/changelog/db.changelog-master.yaml
++++ b/src/main/resources/db/changelog/db.changelog-master.yaml
+@@ -102,3 +102,96 @@ databaseChangeLog:
+               - column: { name: notifications_enabled, type: BOOLEAN, constraints: { nullable: false } }
+               - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+               - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
++  - changeSet:
++      id: 002-security-integrity-and-password-setup
++      author: codex
++      changes:
++        - createTable:
++            tableName: password_setup_tokens
++            columns:
++              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true } }
++              - column: { name: user_id, type: BIGINT, constraints: { nullable: false } }
++              - column: { name: token_hash, type: VARCHAR(128), constraints: { nullable: false, unique: true } }
++              - column: { name: expires_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
++              - column: { name: used_at, type: TIMESTAMP WITH TIME ZONE }
++              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
++        - addForeignKeyConstraint:
++            baseTableName: password_setup_tokens
++            baseColumnNames: user_id
++            referencedTableName: users
++            referencedColumnNames: id
++            constraintName: fk_password_setup_tokens_user
++        - addForeignKeyConstraint:
++            baseTableName: cash_shifts
++            baseColumnNames: opened_by_user_id
++            referencedTableName: users
++            referencedColumnNames: id
++            constraintName: fk_cash_shifts_opened_by_user
++        - addForeignKeyConstraint:
++            baseTableName: cash_shifts
++            baseColumnNames: closed_by_user_id
++            referencedTableName: users
++            referencedColumnNames: id
++            constraintName: fk_cash_shifts_closed_by_user
++        - addForeignKeyConstraint:
++            baseTableName: sales
++            baseColumnNames: shift_id
++            referencedTableName: cash_shifts
++            referencedColumnNames: id
++            constraintName: fk_sales_shift
++        - addForeignKeyConstraint:
++            baseTableName: sales
++            baseColumnNames: trader_id
++            referencedTableName: users
++            referencedColumnNames: id
++            constraintName: fk_sales_trader
++        - addForeignKeyConstraint:
++            baseTableName: sale_items
++            baseColumnNames: sale_id
++            referencedTableName: sales
++            referencedColumnNames: id
++            constraintName: fk_sale_items_sale
++        - addForeignKeyConstraint:
++            baseTableName: sale_items
++            baseColumnNames: perfume_id
++            referencedTableName: perfumes
++            referencedColumnNames: id
++            constraintName: fk_sale_items_perfume
++        - addForeignKeyConstraint:
++            baseTableName: expenses
++            baseColumnNames: created_by_user_id
++            referencedTableName: users
++            referencedColumnNames: id
++            constraintName: fk_expenses_created_by_user
++        - addForeignKeyConstraint:
++            baseTableName: telegram_accounts
++            baseColumnNames: linked_user_id
++            referencedTableName: users
++            referencedColumnNames: id
++            constraintName: fk_telegram_accounts_user
++        - sql:
++            dbms: postgresql
++            sql: |
++              ALTER TABLE perfumes ADD CONSTRAINT chk_perfumes_volume_positive CHECK (volume_ml > 0);
++              ALTER TABLE perfumes ADD CONSTRAINT chk_perfumes_prices_non_negative CHECK (purchase_price >= 0 AND sale_price >= 0);
++              ALTER TABLE perfumes ADD CONSTRAINT chk_perfumes_stock_non_negative CHECK (stock_quantity >= 0 AND min_stock_quantity >= 0);
++              ALTER TABLE cash_shifts ADD CONSTRAINT chk_cash_shifts_money_non_negative CHECK (opening_cash >= 0 AND (closing_cash IS NULL OR closing_cash >= 0));
++              ALTER TABLE sale_items ADD CONSTRAINT chk_sale_items_quantity_positive CHECK (quantity > 0);
++              ALTER TABLE sale_items ADD CONSTRAINT chk_sale_items_unit_price_non_negative CHECK (unit_price >= 0);
++              ALTER TABLE sales ADD CONSTRAINT chk_sales_total_non_negative CHECK (total_amount >= 0);
++              ALTER TABLE expenses ADD CONSTRAINT chk_expenses_amount_positive CHECK (amount > 0);
++        - createIndex:
++            tableName: sales
++            indexName: idx_sales_created_at
++            columns:
++              - column: { name: created_at }
++        - createIndex:
++            tableName: expenses
++            indexName: idx_expenses_created_at
++            columns:
++              - column: { name: created_at }
++        - createIndex:
++            tableName: audit_log
++            indexName: idx_audit_log_created_at
++            columns:
++              - column: { name: created_at }

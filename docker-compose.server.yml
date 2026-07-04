@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: bay-parfume-postgres
+    restart: unless-stopped
+    env_file:
+      - .env.server
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-bay_parfume}
+      POSTGRES_USER: ${POSTGRES_USER:-bay_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bay_password}
+    volumes:
+      - bay_parfume_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bay_user} -d ${POSTGRES_DB:-bay_parfume}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bay-parfume-backend
+    restart: unless-stopped
+    env_file:
+      - .env.server
+    environment:
+      APP_PORT: 8081
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose:
+      - "8081"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+    container_name: bay-parfume-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${PUBLIC_HTTP_PORT:-80}:80"
+
+volumes:
+  bay_parfume_pgdata:
