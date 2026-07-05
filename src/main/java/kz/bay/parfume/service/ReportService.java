@@ -146,6 +146,7 @@ public class ReportService {
                         perfume.getSalePrice(),
                         perfume.getStockQuantity(),
                         perfume.getMinStockQuantity(),
+                        perfume.getMaxSaleVolumeMl(),
                         perfume.getStatus()
                 ))
                 .toList();

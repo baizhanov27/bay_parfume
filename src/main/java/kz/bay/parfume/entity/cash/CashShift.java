@@ -22,6 +22,9 @@ public class CashShift extends BaseEntity {
     @Column(nullable = false)
     private Long openedByUserId;
 
+    @Column(nullable = false)
+    private Integer dailyShiftNumber;
+
     private Long closedByUserId;
 
     @Enumerated(EnumType.STRING)

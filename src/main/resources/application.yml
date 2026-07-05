@@ -30,8 +30,11 @@ springdoc:
 
 app:
   production-mode: ${APP_PRODUCTION_MODE:false}
-  frontend-origin: ${CORS_ALLOWED_ORIGINS:${FRONTEND_ORIGIN:http://localhost:5174}}
+  frontend-origin: ${FRONTEND_ORIGIN:http://localhost:5174}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:${FRONTEND_ORIGIN:http://localhost:5174}}
   business-time-zone: ${BUSINESS_TIME_ZONE:Asia/Bishkek}
+  seed-test-data: ${APP_SEED_TEST_DATA:false}
   jwt:
     secret: ${JWT_SECRET:replace-with-long-random-secret-for-dev-only}
     ttl-minutes: ${JWT_TTL_MINUTES:60}
@@ -43,10 +46,18 @@ app:
     registration-secret-required: ${TELEGRAM_REGISTRATION_SECRET_REQUIRED:false}
     webhook-secret: ${TELEGRAM_WEBHOOK_SECRET:}
     webhook-secret-required: ${TELEGRAM_WEBHOOK_SECRET_REQUIRED:false}
+    long-polling-enabled: ${TELEGRAM_LONG_POLLING_ENABLED:false}
+    long-polling-interval-ms: ${TELEGRAM_LONG_POLLING_INTERVAL_MS:2000}
+    long-polling-timeout-seconds: ${TELEGRAM_LONG_POLLING_TIMEOUT_SECONDS:25}
   initial-admin:
     email: ${INITIAL_ADMIN_EMAIL:}
     password: ${INITIAL_ADMIN_PASSWORD:}
     full-name: ${INITIAL_ADMIN_FULL_NAME:BAY Admin}
+  initial-trader:
+    email: ${INITIAL_TRADER_EMAIL:}
+    password: ${INITIAL_TRADER_PASSWORD:}
+    full-name: ${INITIAL_TRADER_FULL_NAME:BAY Trader}
+    phone: ${INITIAL_TRADER_PHONE:}
   rate-limit:
     login:
       max-attempts: ${RATE_LIMIT_LOGIN_MAX_ATTEMPTS:10}

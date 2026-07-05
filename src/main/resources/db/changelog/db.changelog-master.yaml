@@ -383,3 +383,66 @@ databaseChangeLog:
             indexName: idx_registration_requests_processed_at
             columns:
               - column: { name: processed_at }
+  - changeSet:
+      id: 008-telegram-phone-verification
+      author: codex
+      changes:
+        - addColumn:
+            tableName: telegram_registration_sessions
+            columns:
+              - column: { name: phone_verification_code, type: VARCHAR(12) }
+              - column: { name: phone_verification_expires_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: phone_verification_attempts, type: INT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: phone_verified_at, type: TIMESTAMP WITH TIME ZONE }
+        - sql:
+            dbms: postgresql
+            sql: |
+              ALTER TABLE telegram_registration_sessions ADD CONSTRAINT chk_telegram_registration_phone_attempts_non_negative CHECK (phone_verification_attempts >= 0);
+  - changeSet:
+      id: 009-allow-shared-telegram-chat-for-registration-approvals
+      author: codex
+      changes:
+        - sql:
+            dbms: postgresql
+            sql: |
+              DROP INDEX IF EXISTS uk_users_telegram_chat_id_not_null;
+              CREATE INDEX IF NOT EXISTS idx_users_telegram_chat_id ON users (telegram_chat_id) WHERE telegram_chat_id IS NOT NULL;
+  - changeSet:
+      id: 010-production-shift-and-price-hardening
+      author: codex
+      changes:
+        - sql:
+            dbms: postgresql
+            sql: |
+              DROP INDEX IF EXISTS uk_one_open_cash_shift;
+              CREATE UNIQUE INDEX IF NOT EXISTS uk_one_open_cash_shift_per_user ON cash_shifts (opened_by_user_id) WHERE status = 'OPEN';
+              ALTER TABLE perfumes DROP CONSTRAINT IF EXISTS chk_perfumes_prices_non_negative;
+              ALTER TABLE perfumes ADD CONSTRAINT chk_perfumes_prices_valid CHECK (purchase_price >= 0 AND sale_price > 0);
+              ALTER TABLE sale_items DROP CONSTRAINT IF EXISTS chk_sale_items_unit_price_non_negative;
+              ALTER TABLE sale_items ADD CONSTRAINT chk_sale_items_unit_price_positive CHECK (unit_price > 0);
+
+  - changeSet:
+      id: 011-mobile-ux-ml-sales-and-daily-shift-number
+      author: codex
+      changes:
+        - sql:
+            dbms: postgresql
+            sql: |
+              ALTER TABLE perfumes ADD COLUMN IF NOT EXISTS max_sale_volume_ml INT DEFAULT 5000;
+              UPDATE perfumes SET max_sale_volume_ml = 5000 WHERE max_sale_volume_ml IS NULL;
+              ALTER TABLE perfumes ALTER COLUMN max_sale_volume_ml SET NOT NULL;
+              ALTER TABLE perfumes DROP CONSTRAINT IF EXISTS chk_perfumes_max_sale_volume_ml_valid;
+              ALTER TABLE perfumes ADD CONSTRAINT chk_perfumes_max_sale_volume_ml_valid CHECK (max_sale_volume_ml BETWEEN 1 AND 5000);
+              ALTER TABLE cash_shifts ADD COLUMN IF NOT EXISTS daily_shift_number INT;
+              WITH ranked AS (
+                  SELECT id, ROW_NUMBER() OVER (PARTITION BY opened_at::date ORDER BY opened_at ASC, id ASC) AS rn
+                  FROM cash_shifts
+                  WHERE daily_shift_number IS NULL
+              )
+              UPDATE cash_shifts c SET daily_shift_number = ranked.rn
+              FROM ranked
+              WHERE c.id = ranked.id;
+              ALTER TABLE cash_shifts ALTER COLUMN daily_shift_number SET NOT NULL;
+              ALTER TABLE cash_shifts DROP CONSTRAINT IF EXISTS chk_cash_shifts_daily_shift_number_positive;
+              ALTER TABLE cash_shifts ADD CONSTRAINT chk_cash_shifts_daily_shift_number_positive CHECK (daily_shift_number > 0);
+              CREATE UNIQUE INDEX IF NOT EXISTS uk_cash_shifts_opened_date_daily_number ON cash_shifts (((opened_at AT TIME ZONE 'Asia/Bishkek')::date), daily_shift_number);

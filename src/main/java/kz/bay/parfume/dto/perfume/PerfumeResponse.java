@@ -14,6 +14,7 @@ public record PerfumeResponse(
         BigDecimal salePrice,
         Integer stockQuantity,
         Integer minStockQuantity,
+        Integer maxSaleVolumeMl,
         PerfumeStatus status
 ) {
 }

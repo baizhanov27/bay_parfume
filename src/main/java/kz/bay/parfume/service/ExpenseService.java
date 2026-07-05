@@ -47,13 +47,13 @@ public class ExpenseService {
         expense.setAmount(MoneyUtils.tenge(request.amount()));
         expense.setComment(request.comment());
         expense.setCreatedByUserId(actorId);
-        cashShiftRepository.findFirstByStatusOrderByOpenedAtDesc(CashShiftStatus.OPEN)
+        cashShiftRepository.findFirstByOpenedByUserIdAndStatusOrderByOpenedAtDesc(actorId, CashShiftStatus.OPEN)
                 .ifPresent(shift -> expense.setCashShiftId(shift.getId()));
         expense.setCreatedAt(OffsetDateTime.now());
         Expense saved = expenseRepository.save(expense);
 
         auditLogService.log(actorId, "EXPENSE_CREATED", "EXPENSE", saved.getId(), saved.getTitle() + " — " + saved.getAmount());
-        telegramBotService.notifyAdmins("Добавлен расход: " + saved.getTitle() + " — " + saved.getAmount() + " ₸");
+        telegramBotService.notifyAdmins("Добавлен расход: " + saved.getTitle() + " — " + saved.getAmount() + " ⃀");
         return toResponse(saved);
     }
 

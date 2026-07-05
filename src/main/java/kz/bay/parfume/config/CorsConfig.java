@@ -10,17 +10,17 @@ import java.util.Arrays;
 @Configuration
 public class CorsConfig implements WebMvcConfigurer {
 
-    @Value("${app.frontend-origin:http://localhost:5173}")
-    private String frontendOrigin;
+    @Value("${app.cors.allowed-origins:http://localhost:5174}")
+    private String allowedOriginValues;
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
-        String[] allowedOrigins = Arrays.stream(frontendOrigin.split(","))
+        String[] allowedOrigins = Arrays.stream(allowedOriginValues.split(","))
                 .map(String::trim)
                 .filter(origin -> !origin.isBlank())
                 .toArray(String[]::new);
         registry.addMapping("/api/**")
-                .allowedOrigins(allowedOrigins.length == 0 ? new String[]{"http://localhost:5173"} : allowedOrigins)
+                .allowedOrigins(allowedOrigins.length == 0 ? new String[]{"http://localhost:5174"} : allowedOrigins)
                 .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
                 .allowCredentials(true);

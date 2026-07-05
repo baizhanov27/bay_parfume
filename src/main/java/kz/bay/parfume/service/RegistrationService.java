@@ -127,8 +127,8 @@ public class RegistrationService {
         token.setExpiresAt(OffsetDateTime.now().plusHours(24));
         passwordSetupTokenRepository.save(token);
 
-        String passwordLink = frontendOrigin + "/password/setup?token=" + rawToken;
-        telegramBotService.notifyUser(registration.getTelegramChatId(), "Регистрация подтверждена. Создайте пароль: " + passwordLink);
+        String passwordLink = buildPasswordSetupLink(rawToken);
+        telegramBotService.notifyUser(registration.getTelegramChatId(), "Регистрация подтверждена. Создайте пароль:\n" + passwordLink);
         auditLogService.log(actorId, "REGISTRATION_APPROVED", "REGISTRATION_REQUEST", registration.getId(), "createdUserId=" + savedUser.getId());
     }
 
@@ -149,6 +149,22 @@ public class RegistrationService {
 
         telegramBotService.notifyUser(registration.getTelegramChatId(), "Регистрация отклонена." + (adminComment == null ? "" : " Причина: " + adminComment));
         auditLogService.log(actorId, "REGISTRATION_REJECTED", "REGISTRATION_REQUEST", registration.getId(), adminComment);
+    }
+
+    private String buildPasswordSetupLink(String rawToken) {
+        String origin = resolvePublicFrontendOrigin();
+        return origin + "/password/setup?token=" + rawToken;
+    }
+
+    private String resolvePublicFrontendOrigin() {
+        if (!StringUtils.hasText(frontendOrigin)) {
+            return "http://localhost:5174";
+        }
+        String origin = frontendOrigin.split(",")[0].trim();
+        while (origin.endsWith("/")) {
+            origin = origin.substring(0, origin.length() - 1);
+        }
+        return StringUtils.hasText(origin) ? origin : "http://localhost:5174";
     }
 
     private void validateTelegramRegistrationRequest(TelegramRegistrationRequest request) {

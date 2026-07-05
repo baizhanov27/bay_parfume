@@ -15,6 +15,7 @@ import kz.bay.parfume.repository.CashShiftRepository;
 import kz.bay.parfume.repository.PerfumeRepository;
 import kz.bay.parfume.repository.SaleItemRepository;
 import kz.bay.parfume.repository.SaleRepository;
+import kz.bay.parfume.repository.UserRepository;
 import kz.bay.parfume.security.AuthenticatedUser;
 import kz.bay.parfume.security.SecurityUtils;
 import kz.bay.parfume.util.MoneyUtils;
@@ -42,6 +43,7 @@ public class SaleService {
     private final TelegramBotService telegramBotService;
     private final AuditLogService auditLogService;
     private final StockMovementService stockMovementService;
+    private final UserRepository userRepository;
 
     @Transactional(readOnly = true)
     public List<SaleResponse> findAll() {
@@ -74,7 +76,12 @@ public class SaleService {
             throw new ApiException(HttpStatus.CONFLICT, "Продажу можно провести только в открытой смене");
         }
 
-        Long traderId = SecurityUtils.requireCurrentUserId();
+        AuthenticatedUser currentUser = SecurityUtils.requireCurrentUser();
+        if (currentUser.role() == Role.TRADER && !currentUser.id().equals(shift.getOpenedByUserId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "TRADER может проводить продажи только в своей кассовой смене");
+        }
+
+        Long traderId = currentUser.id();
         BigDecimal total = BigDecimal.ZERO;
 
         Sale sale = new Sale();
@@ -91,8 +98,12 @@ public class SaleService {
             if (perfume.getStatus() != PerfumeStatus.ACTIVE) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "Парфюм архивирован: " + perfume.getSku());
             }
+            int maxSaleVolumeMl = perfume.getMaxSaleVolumeMl() == null ? 5000 : perfume.getMaxSaleVolumeMl();
+            if (itemRequest.quantity() > maxSaleVolumeMl) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "За одну продажу можно списать максимум " + maxSaleVolumeMl + " мл по SKU " + perfume.getSku());
+            }
             if (perfume.getStockQuantity() < itemRequest.quantity()) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Недостаточно остатка по SKU " + perfume.getSku());
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Недостаточно остатка в мл по SKU " + perfume.getSku());
             }
 
             BigDecimal unitPrice = MoneyUtils.tenge(perfume.getSalePrice());
@@ -113,7 +124,7 @@ public class SaleService {
             stockMovementService.record(perfume.getId(), -itemRequest.quantity(), "Продажа", "SALE", savedSale.getId(), traderId);
 
             if (perfume.getStockQuantity() <= perfume.getMinStockQuantity()) {
-                telegramBotService.notifyAdmins("Низкий остаток после продажи: " + perfume.getBrand() + " " + perfume.getName() + " — " + perfume.getStockQuantity() + " шт.");
+                telegramBotService.notifyAdmins("Низкий остаток после продажи: " + perfume.getBrand() + " " + perfume.getName() + " — " + perfume.getStockQuantity() + " мл.");
             }
         }
 
@@ -121,7 +132,9 @@ public class SaleService {
         Sale completedSale = saleRepository.save(savedSale);
 
         auditLogService.log(traderId, "SALE_CREATED", "SALE", completedSale.getId(), "shiftId=" + shift.getId() + "; total=" + completedSale.getTotalAmount());
-        telegramBotService.notifyAdmins("Проведена продажа в смене №" + request.shiftId() + " на сумму " + completedSale.getTotalAmount());
+        telegramBotService.notifyAdmins("Проведена продажа. " + shiftLabel(shift)
+                + ", продавец: " + authenticatedUserDisplayName(currentUser)
+                + ", сумма: " + completedSale.getTotalAmount() + " ⃀");
         return toResponse(completedSale);
     }
 
@@ -141,10 +154,13 @@ public class SaleService {
                 ).stream()
                 .collect(Collectors.toMap(Perfume::getId, Function.identity()));
 
+        CashShift shift = cashShiftRepository.findById(sale.getShiftId()).orElse(null);
         return new SaleResponse(
                 sale.getId(),
                 sale.getShiftId(),
+                shift == null ? null : shift.getDailyShiftNumber(),
                 sale.getTraderId(),
+                userDisplayName(sale.getTraderId()),
                 sale.getPaymentMethod(),
                 sale.getTotalAmount(),
                 sale.getCreatedAt(),
@@ -152,6 +168,27 @@ public class SaleService {
                         .map(item -> toItemResponse(item, perfumesById.get(item.getPerfumeId())))
                         .toList()
         );
+    }
+
+    private String shiftLabel(CashShift shift) {
+        Integer dailyNumber = shift.getDailyShiftNumber();
+        return "Смена №" + (dailyNumber == null ? shift.getId() : dailyNumber);
+    }
+
+    private String authenticatedUserDisplayName(AuthenticatedUser user) {
+        if (user.fullName() == null || user.fullName().isBlank()) {
+            return userDisplayName(user.id());
+        }
+        return user.fullName();
+    }
+
+    private String userDisplayName(Long userId) {
+        if (userId == null) {
+            return "system";
+        }
+        return userRepository.findById(userId)
+                .map(user -> user.getFullName() == null || user.getFullName().isBlank() ? "#" + userId : user.getFullName())
+                .orElse("#" + userId);
     }
 
     private SaleItemResponse toItemResponse(SaleItem item, Perfume perfume) {

@@ -9,7 +9,9 @@ import java.util.List;
 public record SaleResponse(
         Long id,
         Long shiftId,
+        Integer shiftDailyNumber,
         Long traderId,
+        String traderFullName,
         PaymentMethod paymentMethod,
         BigDecimal totalAmount,
         OffsetDateTime createdAt,

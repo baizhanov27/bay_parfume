@@ -70,7 +70,7 @@ POSTGRES_HOST=localhost
 POSTGRES_PORT=5432
 
 JWT_SECRET=replace-with-long-random-secret-at-least-32-characters
-JWT_TTL_MINUTES=720
+JWT_TTL_MINUTES=30
 
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_ADMIN_CHAT_IDS=
@@ -176,10 +176,25 @@ TELEGRAM_WEBHOOK_SECRET=replace_with_random_secret
 INITIAL_ADMIN_EMAIL=admin@example.com
 INITIAL_ADMIN_PASSWORD=change_me_strong_admin_password
 INITIAL_ADMIN_FULL_NAME=BAY Admin
+INITIAL_TRADER_EMAIL=trader2@mail.com
+INITIAL_TRADER_PASSWORD=change_me_strong_trader_password
+INITIAL_TRADER_FULL_NAME=BAY Trader
+INITIAL_TRADER_PHONE=+996700000002
 PUBLIC_HTTP_PORT=80
 ```
 
-Do not commit real `.env.server` values. Humanity has tried committing secrets before. It went exactly as badly as expected.
+Do not commit real `.env.server` values. Treat Telegram tokens, JWT secrets and database passwords as production credentials.
+
+### Telegram registration locally
+
+Admin notifications need only outbound Telegram API calls, but registration through `/start` and `/register` needs inbound Telegram updates. Telegram cannot call `localhost` webhook directly, so local development should use long polling:
+
+```env
+TELEGRAM_LONG_POLLING_ENABLED=true
+TELEGRAM_WEBHOOK_SECRET_REQUIRED=false
+```
+
+For detailed setup see [docs/TELEGRAM_REGISTRATION_LOCAL.md](docs/TELEGRAM_REGISTRATION_LOCAL.md). On VPS production prefer webhook and keep `TELEGRAM_LONG_POLLING_ENABLED=false`.
 
 ### Local backend check
 
@@ -229,16 +244,20 @@ Swagger:
 http://localhost/swagger-ui.html
 ```
 
-### First ADMIN
+### First ADMIN and test TRADER
 
 On the first production launch set:
 
 ```properties
 INITIAL_ADMIN_EMAIL=admin@example.com
 INITIAL_ADMIN_PASSWORD=change_me_strong_admin_password
+INITIAL_TRADER_EMAIL=trader2@mail.com
+INITIAL_TRADER_PASSWORD=change_me_strong_trader_password
+INITIAL_TRADER_FULL_NAME=BAY Trader
+INITIAL_TRADER_PHONE=+996700000002
 ```
 
-After first login, create normal users through Telegram registration and web approval. Do not keep weak temporary passwords in production.
+`INITIAL_TRADER_*` is optional and intended for local/demo testing. The seeder creates the trader only if the email does not already exist, so changing the password later in `.env` will not update an already-created user. For real production staff creation, use Telegram registration and ADMIN approval. Do not keep weak temporary passwords in production.
 
 ## Production-ready hardening notes
 
@@ -266,7 +285,7 @@ Before deploying to a VPS, create `.env.server` from `.env.server.example` and s
 - `RATE_LIMIT_TELEGRAM_MAX_ATTEMPTS=60`
 - `RATE_LIMIT_TELEGRAM_WINDOW_MINUTES=1`
 
-Do not commit `.env.server`, real bot tokens, database passwords, JWT secrets, or generated registration secrets. Humanity has invented enough ways to leak secrets already; no need to help it.
+Do not commit `.env.server`, real bot tokens, database passwords, JWT secrets, or generated registration secrets.
 
 ### Production verification commands
 
@@ -315,3 +334,17 @@ docker compose -f docker-compose.server.yml --env-file .env.server ps
 6. Close shift: backend calculates expected cash, stores close data, sends ADMIN notification.
 7. Expenses: ADMIN creates expense; it is visible in reports and audit log.
 8. Disabled user: ADMIN disables user; user cannot login; attempt is logged and ADMIN is notified.
+
+## Telegram password setup links
+
+Password setup links sent to Telegram are generated from `FRONTEND_ORIGIN`. Keep `FRONTEND_ORIGIN` as one URL only. Use `CORS_ALLOWED_ORIGINS` for comma-separated browser origins. For phone testing on local Wi-Fi, use the laptop LAN IP in `FRONTEND_ORIGIN`, for example `http://192.168.1.10:8088`; `localhost` on a phone points to the phone, not to the laptop. See `docs/PASSWORD_SETUP_LINKS.md`.
+
+## Тестовые данные для ручной проверки
+
+Для локальной проверки можно включить минимальное заполнение БД:
+
+```env
+APP_SEED_TEST_DATA=true
+```
+
+После перезапуска backend создаст тестовые парфюмы, одну закрытую смену, продажу, расход и audit log записи. Подробности: `docs/TEST_DATA.md`.

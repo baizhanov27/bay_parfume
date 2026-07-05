@@ -9,6 +9,8 @@ import kz.bay.parfume.enums.CashShiftStatus;
 import kz.bay.parfume.enums.Role;
 import kz.bay.parfume.exception.ApiException;
 import kz.bay.parfume.repository.CashShiftRepository;
+import kz.bay.parfume.repository.UserRepository;
+import kz.bay.parfume.security.AuthenticatedUser;
 import kz.bay.parfume.security.SecurityUtils;
 import kz.bay.parfume.util.MoneyUtils;
 import lombok.RequiredArgsConstructor;
@@ -18,19 +20,29 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 
 @Service
 @RequiredArgsConstructor
 public class CashShiftService {
 
+    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Bishkek");
+
     private final CashShiftRepository cashShiftRepository;
     private final TelegramBotService telegramBotService;
     private final AuditLogService auditLogService;
     private final ReportService reportService;
+    private final UserRepository userRepository;
 
     @Transactional(readOnly = true)
     public CashShiftResponse getCurrentShift() {
-        return cashShiftRepository.findFirstByStatusOrderByOpenedAtDesc(CashShiftStatus.OPEN)
+        AuthenticatedUser actor = SecurityUtils.requireCurrentUser();
+        if (actor.role() == Role.ADMIN) {
+            return cashShiftRepository.findFirstByStatusOrderByOpenedAtDesc(CashShiftStatus.OPEN)
+                    .map(this::toResponse)
+                    .orElse(null);
+        }
+        return cashShiftRepository.findFirstByOpenedByUserIdAndStatusOrderByOpenedAtDesc(actor.id(), CashShiftStatus.OPEN)
                 .map(this::toResponse)
                 .orElse(null);
     }
@@ -40,16 +52,18 @@ public class CashShiftService {
         if (request.openingCash().compareTo(BigDecimal.ZERO) < 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Начальная сумма не может быть отрицательной");
         }
-        if (cashShiftRepository.existsByStatus(CashShiftStatus.OPEN)) {
-            throw new ApiException(HttpStatus.CONFLICT, "Уже есть открытая кассовая смена");
+        Long actorId = SecurityUtils.requireCurrentUserId();
+        if (cashShiftRepository.existsByOpenedByUserIdAndStatus(actorId, CashShiftStatus.OPEN)) {
+            throw new ApiException(HttpStatus.CONFLICT, "У пользователя уже есть открытая кассовая смена");
         }
 
-        Long actorId = SecurityUtils.requireCurrentUserId();
+        OffsetDateTime openedAt = OffsetDateTime.now(BUSINESS_ZONE);
         CashShift shift = new CashShift();
         shift.setOpenedByUserId(actorId);
+        shift.setDailyShiftNumber(nextDailyShiftNumber(openedAt));
         shift.setStatus(CashShiftStatus.OPEN);
         shift.setOpeningCash(MoneyUtils.tenge(request.openingCash()));
-        shift.setOpenedAt(OffsetDateTime.now());
+        shift.setOpenedAt(openedAt);
         CashShift saved = cashShiftRepository.save(shift);
 
         auditLogService.log(actorId, "CASH_SHIFT_OPENED", "CASH_SHIFT", saved.getId(), "openingCash=" + saved.getOpeningCash());
@@ -73,7 +87,7 @@ public class CashShiftService {
                 .map(user -> !user.id().equals(shift.getOpenedByUserId()))
                 .orElse(false);
         if (traderClosingForeignShift) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "TRADER может закрыть только свою кассовую смену");
+            throw new ApiException(HttpStatus.FORBIDDEN, "Эту кассовую смену может закрыть только продавец, который её открыл, или ADMIN");
         }
 
         shift.setClosedByUserId(actorId);
@@ -84,17 +98,44 @@ public class CashShiftService {
 
         CashShiftReportResponse report = reportService.getCashShiftReport(saved.getId());
         auditLogService.log(actorId, "CASH_SHIFT_CLOSED", "CASH_SHIFT", saved.getId(), "closingCash=" + saved.getClosingCash() + "; expectedCash=" + report.expectedCash() + "; difference=" + report.difference() + "; comment=" + request.comment());
-        telegramBotService.notifyAdmins("Касса закрыта. Смена №" + saved.getId()
-                + ", факт: " + saved.getClosingCash()
-                + ", ожидаемая касса: " + report.expectedCash()
-                + ", расхождение: " + report.difference());
+        telegramBotService.notifyAdmins("Касса закрыта. " + shiftLabel(saved)
+                + ", продавец: " + userDisplayName(saved.getOpenedByUserId())
+                + ", факт: " + saved.getClosingCash() + " ⃀"
+                + ", ожидаемая касса: " + report.expectedCash() + " ⃀"
+                + ", расхождение: " + report.difference() + " ⃀");
         return toResponse(saved);
+    }
+
+    private int nextDailyShiftNumber(OffsetDateTime openedAt) {
+        OffsetDateTime dayStart = openedAt
+                .atZoneSameInstant(BUSINESS_ZONE)
+                .toLocalDate()
+                .atStartOfDay(BUSINESS_ZONE)
+                .toOffsetDateTime();
+        OffsetDateTime dayEnd = dayStart.plusDays(1);
+        return cashShiftRepository.findMaxDailyShiftNumber(dayStart, dayEnd) + 1;
+    }
+
+    private String shiftLabel(CashShift shift) {
+        Integer dailyNumber = shift.getDailyShiftNumber();
+        return "Смена №" + (dailyNumber == null ? shift.getId() : dailyNumber);
+    }
+
+    private String userDisplayName(Long userId) {
+        if (userId == null) {
+            return "system";
+        }
+        return userRepository.findById(userId)
+                .map(user -> user.getFullName() == null || user.getFullName().isBlank() ? "#" + userId : user.getFullName())
+                .orElse("#" + userId);
     }
 
     private CashShiftResponse toResponse(CashShift shift) {
         return new CashShiftResponse(
                 shift.getId(),
+                shift.getDailyShiftNumber(),
                 shift.getOpenedByUserId(),
+                userDisplayName(shift.getOpenedByUserId()),
                 shift.getClosedByUserId(),
                 shift.getStatus(),
                 shift.getOpeningCash(),

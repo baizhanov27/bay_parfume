@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -38,8 +39,38 @@ public class TelegramBotService {
                 ));
     }
 
+    public void sendPhoneRequest(String chatId) {
+        sendMessage(chatId,
+                "Подтвердите номер телефона через Telegram. Нажмите кнопку ниже «Отправить номер телефона». Ввод вручную не принимается, потому что так нельзя подтвердить владельца номера.",
+                Map.<String, Object>of(
+                        "keyboard", List.of(List.of(Map.of(
+                                "text", "Отправить номер телефона",
+                                "request_contact", true
+                        ))),
+                        "resize_keyboard", true,
+                        "one_time_keyboard", true
+                ));
+    }
+
+    public void sendRoleButtons(String chatId) {
+        sendMessage(chatId,
+                "Выберите желаемую роль.",
+                Map.<String, Object>of(
+                        "keyboard", List.of(
+                                List.of(Map.of("text", "Продавец")),
+                                List.of(Map.of("text", "Админ"))
+                        ),
+                        "resize_keyboard", true,
+                        "one_time_keyboard", true
+                ));
+    }
+
     public void notifyUser(String chatId, String message) {
         sendMessage(chatId, message, null);
+    }
+
+    public void notifyUserAndRemoveKeyboard(String chatId, String message) {
+        sendMessage(chatId, message, Map.of("remove_keyboard", true));
     }
 
     private void sendMessage(String chatId, String message, Map<String, Object> replyMarkup) {
@@ -53,7 +84,7 @@ public class TelegramBotService {
         }
 
         try {
-            Map<String, Object> body = new java.util.LinkedHashMap<>();
+            Map<String, Object> body = new LinkedHashMap<>();
             body.put("chat_id", chatId);
             body.put("text", message);
             if (replyMarkup != null) {

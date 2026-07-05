@@ -7,11 +7,11 @@
   --white: #ffffff;
   --line: #e8e1da;
   --line-soft: #f0ebe5;
-  --wine: #702d3b;
-  --wine-dark: #54202d;
-  --wine-light: #f5e9ec;
-  --sage: #4f6f60;
-  --sage-light: #eaf2ed;
+  --wine: #5c5e49;
+  --wine-dark: #3f4434;
+  --wine-light: #edf1e7;
+  --sage: #5c5e49;
+  --sage-light: #eef2e8;
   --gold: #b68a45;
   --gold-light: #f7f0df;
   --blue: #496b82;
@@ -41,7 +41,7 @@ body {
   min-height: 100vh;
   color: var(--ink);
   background:
-    radial-gradient(circle at 92% 2%, rgba(112, 45, 59, 0.06), transparent 28rem),
+    radial-gradient(circle at 92% 2%, rgba(92, 94, 73, 0.09), transparent 28rem),
     var(--paper);
   font-family:
     "Segoe UI Variable", "Segoe UI", Inter, Arial, sans-serif;
@@ -80,7 +80,7 @@ a,
   color: #f9f4f2;
   background:
     radial-gradient(circle at 20% 0, rgba(255, 255, 255, 0.08), transparent 22rem),
-    linear-gradient(170deg, #682b38 0%, #4c202b 58%, #351923 100%);
+    linear-gradient(170deg, #5c5e49 0%, #454a38 58%, #2f3528 100%);
 }
 
 .sidebar::after {
@@ -212,8 +212,8 @@ a,
   min-width: 20px;
   padding: 2px 6px;
   border-radius: 20px;
-  color: #5d2431;
-  background: #f0d3da;
+  color: #39402f;
+  background: #e7eddf;
   font-size: 10px;
   font-weight: 800;
   text-align: center;
@@ -448,12 +448,12 @@ a,
 .btn-primary {
   color: #fff;
   background: var(--wine);
-  box-shadow: 0 7px 18px rgba(112, 45, 59, 0.18);
+  box-shadow: 0 7px 18px rgba(92, 94, 73, 0.2);
 }
 
 .btn-primary:hover {
   background: var(--wine-dark);
-  box-shadow: 0 10px 24px rgba(112, 45, 59, 0.25);
+  box-shadow: 0 10px 24px rgba(92, 94, 73, 0.28);
 }
 
 .btn-secondary {
@@ -1013,6 +1013,24 @@ a,
   text-align: center;
 }
 
+.qty-input {
+  width: 54px;
+  min-width: 46px;
+  padding: 4px 2px;
+  border: 0;
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.qty-input:focus {
+  outline: 1px solid rgba(92, 94, 73, 0.32);
+  border-radius: 6px;
+}
+
 .cart-summary {
   padding: 15px 18px 18px;
   border-top: 1px solid var(--line-soft);
@@ -1071,7 +1089,7 @@ a,
 }
 
 .pay-type.active {
-  border-color: #cbaeb4;
+  border-color: #c2cbb8;
   color: var(--wine);
   background: var(--wine-light);
 }
@@ -2645,7 +2663,7 @@ a,
 }
 
 .payment-option.active {
-  border-color: #cbaeb4;
+  border-color: #c2cbb8;
   color: var(--wine);
   background: var(--wine-light);
 }
@@ -2771,4 +2789,223 @@ a,
 .report-date-input {
   width: auto;
   min-width: 160px;
+}
+
+
+/* BAY green polish and mobile sale UX */
+.product-card-unavailable {
+  cursor: pointer;
+  opacity: 0.78;
+}
+
+.product-card-unavailable:hover {
+  border-color: #ead2d2;
+  box-shadow: none;
+  transform: none;
+}
+
+.stock-tag.empty {
+  color: #8f3939;
+  background: rgba(252, 232, 232, 0.96);
+}
+
+.brand-label,
+.product-brand {
+  display: inline-block;
+  max-width: 100%;
+  color: #8d867f;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.inventory-status {
+  flex: 0 0 auto;
+  border: 1px solid transparent;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.inventory-status.active {
+  border-color: #d8e5d9;
+  color: #3f6954;
+  background: #eef7ef;
+}
+
+.inventory-status.archived,
+.status.neutral.inventory-status {
+  border-color: #ded7d1;
+  color: #73695f;
+  background: #f1eee9;
+}
+
+.filter-chip {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 13px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  background: rgba(255, 253, 249, 0.82);
+  box-shadow: var(--shadow-sm);
+  font-size: 11px;
+  font-weight: 780;
+  cursor: pointer;
+  transition:
+    border 160ms ease,
+    background 160ms ease,
+    color 160ms ease,
+    transform 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.filter-chip b {
+  display: inline-grid;
+  min-width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: var(--wine);
+  background: var(--wine-light);
+  font-size: 10px;
+}
+
+.filter-chip:hover {
+  border-color: #cbd3bf;
+  transform: translateY(-1px);
+}
+
+.filter-chip.active {
+  border-color: #bcc7af;
+  color: #fff;
+  background: var(--wine);
+  box-shadow: 0 10px 22px rgba(92, 94, 73, 0.18);
+}
+
+.filter-chip.active b {
+  color: var(--wine-dark);
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.filter-chip.warning:not(.active) {
+  color: #805f25;
+  background: #fbf5e4;
+}
+
+.filter-chip.muted:not(.active) {
+  color: #73695f;
+  background: #f1eee9;
+}
+
+.cart-panel {
+  position: sticky;
+  top: 92px;
+  display: flex;
+  min-width: 0;
+  max-height: calc(100vh - 112px);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(255, 253, 249, 0.9);
+  box-shadow: var(--shadow-sm);
+}
+
+.cart-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.cart-head h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.15;
+}
+
+.cart-head p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.empty-cart {
+  display: grid;
+  min-height: 210px;
+  place-items: center;
+  align-content: center;
+  gap: 9px;
+  padding: 26px 18px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.empty-cart-icon {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  border-radius: 17px;
+  color: var(--wine);
+  background: var(--wine-light);
+}
+
+.empty-cart strong {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.empty-cart span {
+  display: block;
+  max-width: 230px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.cart-item {
+  grid-template-columns: 36px minmax(0, 1fr);
+}
+
+.cart-item .qty-control {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  justify-content: space-between;
+  margin-top: 2px;
+}
+
+.cart-item-copy strong,
+.cart-item-copy span {
+  white-space: normal;
+}
+
+.cart-summary {
+  margin-top: auto;
+}
+
+@media (max-width: 760px) {
+  .inventory-controls {
+    align-items: stretch;
+  }
+
+  .filter-chip {
+    flex: 1 1 auto;
+    min-width: calc(50% - 5px);
+  }
+
+  .cart-panel {
+    position: relative;
+    top: auto;
+    max-height: none;
+  }
 }

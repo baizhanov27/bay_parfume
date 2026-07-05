@@ -9,7 +9,10 @@ public record TelegramProperties(
         String registrationSecret,
         boolean registrationSecretRequired,
         String webhookSecret,
-        boolean webhookSecretRequired
+        boolean webhookSecretRequired,
+        boolean longPollingEnabled,
+        long longPollingIntervalMs,
+        int longPollingTimeoutSeconds
 ) {
     public boolean registrationSecretEnabled() {
         return registrationSecret != null && !registrationSecret.isBlank();

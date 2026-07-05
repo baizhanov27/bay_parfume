@@ -42,6 +42,9 @@ public class Perfume extends BaseAuditableEntity {
     @Column(nullable = false)
     private Integer minStockQuantity;
 
+    @Column(nullable = false)
+    private Integer maxSaleVolumeMl;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private PerfumeStatus status;
