@@ -552,7 +552,7 @@ function renderReports() {
       ${metricCard("Продаж", report?.salesCount ?? 0, "операций", "receipt")}
       ${metricCard("Выручка", money(report?.revenue), "за сегодня", "cash")}
       ${metricCard("Расходы", money(report?.expenses), "за сегодня", "expense")}
-      ${metricCard("Прибыль", money(report?.profit), "выручка - расходы", "arrowUp")}
+      ${metricCard("Прибыль", money(report?.profit), "выручка - себестоимость - расходы", "arrowUp")}
     </div>
     <section class="panel"><div class="panel-head"><h2>Последние продажи</h2><p>Список берётся из /api/sales.</p></div>${renderSalesTable()}</section>`;
 }
@@ -616,7 +616,7 @@ function showProductDetail(id) {
   showModal(`
     <div class="modal-head"><div><h2>Карточка парфюма</h2><p>${escapeHtml(p.sku)}</p></div><button class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
     <div class="modal-body product-detail"><div class="product-visual" style="--visual-bg:${p.bg}"><div class="bottle" style="--bottle-color:${p.bottle};--cap-color:${p.cap}"></div></div><div class="detail-info"><span class="product-brand">${escapeHtml(p.brand)}</span><h3>${escapeHtml(p.name)}</h3><p>${escapeHtml(p.notes)}</p><div class="inventory-specs"><span>Объём</span><strong>${escapeHtml(p.volume)}</strong><span>Цена</span><strong>${money(p.price)}</strong><span>Себестоимость</span><strong>${money(p.cost)}</strong><span>Остаток</span><strong>${p.stock} шт.</strong><span>Мин. остаток</span><strong>${p.minStock} шт.</strong><span>Статус</span><strong>${statusTitle(p.status)}</strong></div></div></div>
-    <div class="modal-foot">${isAdmin() ? `<button class="btn btn-secondary" data-action="edit-product" data-id="${p.id}">${icon("edit", 14)} Редактировать</button><button class="btn btn-secondary" data-action="adjust-stock" data-id="${p.id}">${icon("warehouse", 14)} Остаток</button>` : ""}<button class="btn btn-primary" data-action="modal-add-to-cart" data-id="${p.id}">${icon("cart", 14)} Добавить в чек</button></div>
+    <div class="modal-foot">${isAdmin() ? `<button class="btn btn-secondary" data-action="edit-product" data-id="${p.id}">${icon("edit", 14)} Редактировать</button><button class="btn btn-secondary" data-action="stock-movements" data-id="${p.id}">${icon("log", 14)} История склада</button><button class="btn btn-secondary" data-action="adjust-stock" data-id="${p.id}">${icon("warehouse", 14)} Остаток</button>` : ""}<button class="btn btn-primary" data-action="modal-add-to-cart" data-id="${p.id}">${icon("cart", 14)} Добавить в чек</button></div>
   `, "lg");
 }
 
@@ -649,6 +649,30 @@ function showStockForm(product) {
       <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Отмена</button><button class="btn btn-primary" type="submit">${icon("check", 14)} Обновить остаток</button></div>
     </form>
   `, "sm");
+}
+
+async function showStockMovements(id) {
+  const product = state.perfumes.find((p) => p.id === id);
+  if (!product) return;
+
+  showModal(`
+    <div class="modal-head"><div><h2>История склада</h2><p>${escapeHtml(product.name)} · ${escapeHtml(product.sku)}</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
+    <div class="modal-body"><div class="feedback feedback-info">${icon("clock", 16)} Загружаю движения склада из backend API…</div></div>
+  `, "lg");
+
+  try {
+    const movements = await apiClient.get(`/perfumes/${id}/stock-movements`);
+    showModal(`
+      <div class="modal-head"><div><h2>История склада</h2><p>${escapeHtml(product.name)} · ${escapeHtml(product.sku)}</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
+      <div class="modal-body">
+        <div class="table-scroll"><table><thead><tr><th>Дата</th><th>Изменение</th><th>Источник</th><th>Причина</th><th>Пользователь</th></tr></thead><tbody>${(movements || []).map((m) => `<tr><td>${formatDateTime(m.createdAt)}</td><td><strong class="movement-delta ${Number(m.delta) < 0 ? "negative" : "positive"}">${Number(m.delta) > 0 ? "+" : ""}${m.delta}</strong></td><td>${escapeHtml(m.sourceType)}${m.sourceId ? ` #${m.sourceId}` : ""}</td><td>${escapeHtml(m.reason || "—")}</td><td>${m.createdByUserId || "system"}</td></tr>`).join("") || `<tr><td colspan="5">Движений склада пока нет</td></tr>`}</tbody></table></div>
+      </div>
+      <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Закрыть</button></div>
+    `, "lg");
+  } catch (error) {
+    showToast("Не удалось загрузить историю склада", error.message || "Backend API вернул ошибку");
+    closeModal();
+  }
 }
 
 function showExpenseForm() {
@@ -786,6 +810,7 @@ document.addEventListener("click", (event) => {
     case "add-product": showProductForm(); break;
     case "edit-product": showProductForm(state.perfumes.find((p) => p.id === id)); break;
     case "adjust-stock": showStockForm(state.perfumes.find((p) => p.id === id)); break;
+    case "stock-movements": showStockMovements(id); break;
     case "add-expense": showExpenseForm(); break;
     case "approve-user": run(async () => { await apiClient.post(`/admin/registrations/${id}/approve`, { adminComment: "Подтверждено из web-админки" }); await loadAdminData(false); showToast("Пользователь подтверждён", "Ссылка на пароль отправлена через Telegram"); }); break;
     case "reject-user": run(async () => { await apiClient.post(`/admin/registrations/${id}/reject`, { adminComment: "Отклонено из web-админки" }); await loadAdminData(false); showToast("Заявка отклонена", "Пользователь получит уведомление в Telegram"); }); break;

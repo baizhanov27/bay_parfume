@@ -5,6 +5,7 @@ import kz.bay.parfume.dto.common.ApiResponse;
 import kz.bay.parfume.dto.perfume.PerfumeRequest;
 import kz.bay.parfume.dto.perfume.PerfumeResponse;
 import kz.bay.parfume.dto.perfume.StockAdjustmentRequest;
+import kz.bay.parfume.dto.perfume.StockMovementResponse;
 import kz.bay.parfume.service.PerfumeService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,6 +43,11 @@ public class PerfumeController {
     @PatchMapping("/{id}")
     public ApiResponse<PerfumeResponse> update(@PathVariable Long id, @Valid @RequestBody PerfumeRequest request) {
         return ApiResponse.ok("Парфюм обновлён", perfumeService.update(id, request));
+    }
+
+    @GetMapping("/{id}/stock-movements")
+    public ApiResponse<List<StockMovementResponse>> stockMovements(@PathVariable Long id) {
+        return ApiResponse.ok(perfumeService.findStockMovements(id));
     }
 
     @PostMapping("/{id}/stock-adjustments")

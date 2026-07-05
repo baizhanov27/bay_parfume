@@ -8,14 +8,14 @@ import kz.bay.parfume.repository.ExpenseRepository;
 import kz.bay.parfume.repository.SaleItemRepository;
 import kz.bay.parfume.repository.SaleRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.util.List;
 
 @Service
@@ -26,10 +26,14 @@ public class ReportService {
     private final SaleItemRepository saleItemRepository;
     private final ExpenseRepository expenseRepository;
 
+    @Value("${app.business-time-zone:Asia/Bishkek}")
+    private String businessTimeZone;
+
     @Transactional(readOnly = true)
     public DailyReportResponse getDailyReport(LocalDate date) {
-        OffsetDateTime start = date.atStartOfDay().atOffset(ZoneOffset.UTC);
-        OffsetDateTime end = date.atTime(LocalTime.MAX).atOffset(ZoneOffset.UTC);
+        ZoneId zoneId = ZoneId.of(businessTimeZone);
+        OffsetDateTime start = date.atStartOfDay(zoneId).toOffsetDateTime();
+        OffsetDateTime end = date.plusDays(1).atStartOfDay(zoneId).toOffsetDateTime();
 
         List<Sale> sales = saleRepository.findAllByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
         List<Long> saleIds = sales.stream().map(Sale::getId).toList();

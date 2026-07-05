@@ -3,6 +3,7 @@ package kz.bay.parfume.service;
 import kz.bay.parfume.dto.perfume.PerfumeRequest;
 import kz.bay.parfume.dto.perfume.PerfumeResponse;
 import kz.bay.parfume.dto.perfume.StockAdjustmentRequest;
+import kz.bay.parfume.dto.perfume.StockMovementResponse;
 import kz.bay.parfume.entity.perfume.Perfume;
 import kz.bay.parfume.enums.PerfumeStatus;
 import kz.bay.parfume.exception.ApiException;
@@ -84,6 +85,14 @@ public class PerfumeService {
         auditLogService.log(actorId, "PERFUME_UPDATED", "PERFUME", saved.getId(), saved.getBrand() + " " + saved.getName());
         notifyIfLowStock(saved);
         return toResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public List<StockMovementResponse> findStockMovements(Long id) {
+        if (!perfumeRepository.existsById(id)) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Парфюм не найден");
+        }
+        return stockMovementService.findByPerfumeId(id);
     }
 
     @Transactional

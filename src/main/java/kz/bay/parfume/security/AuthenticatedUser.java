@@ -36,6 +36,11 @@ public record AuthenticatedUser(
     }
 
     @Override
+    public String getPassword() {
+        return password;
+    }
+
+    @Override
     public String getUsername() {
         return email;
     }
