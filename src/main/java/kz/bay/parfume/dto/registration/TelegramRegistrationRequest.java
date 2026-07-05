@@ -3,13 +3,14 @@ package kz.bay.parfume.dto.registration;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import kz.bay.parfume.enums.Role;
 
 public record TelegramRegistrationRequest(
-        @NotBlank String fullName,
-        String phone,
-        @Email @NotBlank String email,
+        @NotBlank @Size(max = 120) String fullName,
+        @NotBlank @Size(max = 40) String phone,
+        @Email @NotBlank @Size(max = 180) String email,
         @NotNull Role requestedRole,
-        @NotBlank String telegramChatId
+        @NotBlank @Size(max = 80) String telegramChatId
 ) {
 }

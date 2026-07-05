@@ -6,7 +6,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record TelegramProperties(
         String botToken,
         String adminChatIds,
-        String registrationSecret
+        String registrationSecret,
+        boolean registrationSecretRequired
 ) {
     public boolean registrationSecretEnabled() {
         return registrationSecret != null && !registrationSecret.isBlank();

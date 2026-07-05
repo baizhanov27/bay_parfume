@@ -45,6 +45,16 @@ public class PerfumeController {
         return ApiResponse.ok("Парфюм обновлён", perfumeService.update(id, request));
     }
 
+    @PatchMapping("/{id}/archive")
+    public ApiResponse<PerfumeResponse> archive(@PathVariable Long id) {
+        return ApiResponse.ok("Парфюм отправлен в архив", perfumeService.archive(id));
+    }
+
+    @PatchMapping("/{id}/restore")
+    public ApiResponse<PerfumeResponse> restore(@PathVariable Long id) {
+        return ApiResponse.ok("Парфюм восстановлен из архива", perfumeService.restore(id));
+    }
+
     @GetMapping("/{id}/stock-movements")
     public ApiResponse<List<StockMovementResponse>> stockMovements(@PathVariable Long id) {
         return ApiResponse.ok(perfumeService.findStockMovements(id));

@@ -1,11 +1,13 @@
 package kz.bay.parfume.controller;
 
 import kz.bay.parfume.dto.common.ApiResponse;
+import kz.bay.parfume.dto.report.CashShiftReportResponse;
 import kz.bay.parfume.dto.report.DailyReportResponse;
 import kz.bay.parfume.service.ReportService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -18,6 +20,12 @@ import java.time.LocalDate;
 public class ReportController {
 
     private final ReportService reportService;
+
+
+    @GetMapping("/cash-shifts/{id}")
+    public ApiResponse<CashShiftReportResponse> cashShift(@PathVariable Long id) {
+        return ApiResponse.ok(reportService.getCashShiftReport(id));
+    }
 
     @GetMapping("/daily")
     public ApiResponse<DailyReportResponse> daily(

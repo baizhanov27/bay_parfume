@@ -38,6 +38,7 @@ app:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
     admin-chat-ids: ${TELEGRAM_ADMIN_CHAT_IDS:}
     registration-secret: ${TELEGRAM_REGISTRATION_SECRET:}
+    registration-secret-required: ${TELEGRAM_REGISTRATION_SECRET_REQUIRED:false}
   initial-admin:
     email: ${INITIAL_ADMIN_EMAIL:}
     password: ${INITIAL_ADMIN_PASSWORD:}

@@ -80,6 +80,8 @@ const state = {
   auditLog: [],
   sales: [],
   report: null,
+  reportDate: new Date().toISOString().slice(0, 10),
+  shiftReport: null,
 };
 
 const pageMeta = {
@@ -98,6 +100,10 @@ const adminPages = ["admin", "reports", "workers", "expenses", "log", "settings"
 
 function money(value) {
   return new Intl.NumberFormat("ru-RU").format(Number(value || 0)) + " ₸";
+}
+
+function moneyOrDash(value) {
+  return value === null || value === undefined ? "—" : money(value);
 }
 
 function formatDateTime(value) {
@@ -277,8 +283,11 @@ async function loadAdminData(shouldRender = true) {
 
 async function loadReport(shouldRender = true) {
   if (!isAdmin()) return;
-  const today = formatDate(new Date());
-  state.report = await apiClient.get(`/reports/daily?date=${today}`);
+  const date = state.reportDate || formatDate(new Date());
+  state.report = await apiClient.get(`/reports/daily?date=${date}`);
+  state.shiftReport = state.currentShift?.id
+    ? await apiClient.get(`/reports/cash-shifts/${state.currentShift.id}`).catch(() => null)
+    : null;
   if (shouldRender) render();
 }
 
@@ -546,14 +555,16 @@ function renderRequest(r) {
 
 function renderReports() {
   const report = state.report;
+  const shiftReport = state.shiftReport;
   return `
-    <div class="page-head"><div><h1 class="page-title">Отчёт за день</h1><p class="page-subtitle">Базовая аналитика считается backend из продаж и расходов.</p></div><div class="page-actions"><button class="btn btn-secondary" data-action="refresh-report">${icon("download", 15)} Обновить</button></div></div>
+    <div class="page-head"><div><h1 class="page-title">Отчёт за день</h1><p class="page-subtitle">Базовая аналитика считается backend из продаж и расходов.</p></div><div class="page-actions"><input class="input report-date-input" id="report-date" type="date" value="${escapeHtml(state.reportDate || formatDate(new Date()))}"><button class="btn btn-secondary" data-action="refresh-report">${icon("download", 15)} Обновить</button></div></div>
     <div class="dashboard-grid">
       ${metricCard("Продаж", report?.salesCount ?? 0, "операций", "receipt")}
-      ${metricCard("Выручка", money(report?.revenue), "за сегодня", "cash")}
-      ${metricCard("Расходы", money(report?.expenses), "за сегодня", "expense")}
+      ${metricCard("Выручка", money(report?.revenue), "за выбранную дату", "cash")}
+      ${metricCard("Расходы", money(report?.expenses), "за выбранную дату", "expense")}
       ${metricCard("Прибыль", money(report?.profit), "выручка - себестоимость - расходы", "arrowUp")}
     </div>
+    ${shiftReport ? `<section class="panel"><div class="panel-head"><h2>Отчёт текущей смены #${shiftReport.shiftId}</h2><p>Ожидаемая касса считается как стартовая сумма + наличные продажи - расходы за время смены.</p></div><div class="dashboard-grid compact-grid">${metricCard("Наличные продажи", money(shiftReport.cashSales), "только CASH", "banknote")}${metricCard("Ожидаемая касса", money(shiftReport.expectedCash), "старт + cash - расходы", "cash")}${metricCard("Факт закрытия", moneyOrDash(shiftReport.closingCash), "пока смена открыта — нет", "lock")}${metricCard("Расхождение", moneyOrDash(shiftReport.difference), "факт - ожидание", "alert")}</div></section>` : ""}
     <section class="panel"><div class="panel-head"><h2>Последние продажи</h2><p>Список берётся из /api/sales.</p></div>${renderSalesTable()}</section>`;
 }
 
@@ -616,7 +627,7 @@ function showProductDetail(id) {
   showModal(`
     <div class="modal-head"><div><h2>Карточка парфюма</h2><p>${escapeHtml(p.sku)}</p></div><button class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
     <div class="modal-body product-detail"><div class="product-visual" style="--visual-bg:${p.bg}"><div class="bottle" style="--bottle-color:${p.bottle};--cap-color:${p.cap}"></div></div><div class="detail-info"><span class="product-brand">${escapeHtml(p.brand)}</span><h3>${escapeHtml(p.name)}</h3><p>${escapeHtml(p.notes)}</p><div class="inventory-specs"><span>Объём</span><strong>${escapeHtml(p.volume)}</strong><span>Цена</span><strong>${money(p.price)}</strong><span>Себестоимость</span><strong>${money(p.cost)}</strong><span>Остаток</span><strong>${p.stock} шт.</strong><span>Мин. остаток</span><strong>${p.minStock} шт.</strong><span>Статус</span><strong>${statusTitle(p.status)}</strong></div></div></div>
-    <div class="modal-foot">${isAdmin() ? `<button class="btn btn-secondary" data-action="edit-product" data-id="${p.id}">${icon("edit", 14)} Редактировать</button><button class="btn btn-secondary" data-action="stock-movements" data-id="${p.id}">${icon("log", 14)} История склада</button><button class="btn btn-secondary" data-action="adjust-stock" data-id="${p.id}">${icon("warehouse", 14)} Остаток</button>` : ""}<button class="btn btn-primary" data-action="modal-add-to-cart" data-id="${p.id}">${icon("cart", 14)} Добавить в чек</button></div>
+    <div class="modal-foot">${isAdmin() ? `<button class="btn btn-secondary" data-action="edit-product" data-id="${p.id}">${icon("edit", 14)} Редактировать</button><button class="btn btn-secondary" data-action="stock-movements" data-id="${p.id}">${icon("log", 14)} История склада</button><button class="btn btn-secondary" data-action="adjust-stock" data-id="${p.id}">${icon("warehouse", 14)} Остаток</button><button class="btn ${p.status === "ARCHIVED" ? "btn-primary" : "btn-danger"}" data-action="${p.status === "ARCHIVED" ? "restore-product" : "archive-product"}" data-id="${p.id}">${icon(p.status === "ARCHIVED" ? "unlock" : "trash", 14)} ${p.status === "ARCHIVED" ? "Восстановить" : "В архив"}</button>` : ""}<button class="btn btn-primary" data-action="modal-add-to-cart" data-id="${p.id}" ${p.status !== "ACTIVE" || p.stock <= 0 ? "disabled" : ""}>${icon("cart", 14)} Добавить в чек</button></div>
   `, "lg");
 }
 
@@ -811,6 +822,8 @@ document.addEventListener("click", (event) => {
     case "edit-product": showProductForm(state.perfumes.find((p) => p.id === id)); break;
     case "adjust-stock": showStockForm(state.perfumes.find((p) => p.id === id)); break;
     case "stock-movements": showStockMovements(id); break;
+    case "archive-product": run(async () => { if (!confirm("Отправить парфюм в архив? Он исчезнет из кассы и останется только в складе/архиве.")) return; await apiClient.patch(`/perfumes/${id}/archive`); closeModal(); await loadWorkspace(); showToast("Парфюм отправлен в архив"); }); break;
+    case "restore-product": run(async () => { await apiClient.patch(`/perfumes/${id}/restore`); closeModal(); await loadWorkspace(); showToast("Парфюм восстановлен"); }); break;
     case "add-expense": showExpenseForm(); break;
     case "approve-user": run(async () => { await apiClient.post(`/admin/registrations/${id}/approve`, { adminComment: "Подтверждено из web-админки" }); await loadAdminData(false); showToast("Пользователь подтверждён", "Ссылка на пароль отправлена через Telegram"); }); break;
     case "reject-user": run(async () => { await apiClient.post(`/admin/registrations/${id}/reject`, { adminComment: "Отклонено из web-админки" }); await loadAdminData(false); showToast("Заявка отклонена", "Пользователь получит уведомление в Telegram"); }); break;
@@ -832,6 +845,13 @@ document.addEventListener("input", (event) => {
     render();
     const input = document.getElementById("inventory-search");
     input?.focus();
+  }
+});
+
+document.addEventListener("change", (event) => {
+  if (event.target.id === "report-date") {
+    state.reportDate = event.target.value || formatDate(new Date());
+    run(() => loadReport(false), "Отчёт обновлён");
   }
 });
 

@@ -67,7 +67,7 @@ public class PerfumeService {
         validatePrices(request.purchasePrice(), request.salePrice());
         Perfume perfume = perfumeRepository.findById(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Парфюм не найден"));
-        perfumeRepository.findBySku(request.sku())
+        perfumeRepository.findBySkuIgnoreCase(request.sku())
                 .filter(existing -> !existing.getId().equals(id))
                 .ifPresent(existing -> {
                     throw new ApiException(HttpStatus.CONFLICT, "Парфюм с таким SKU уже существует");
@@ -83,6 +83,38 @@ public class PerfumeService {
             stockMovementService.record(saved.getId(), stockDelta, "Изменение карточки парфюма", "PERFUME", saved.getId(), actorId);
         }
         auditLogService.log(actorId, "PERFUME_UPDATED", "PERFUME", saved.getId(), saved.getBrand() + " " + saved.getName());
+        notifyIfLowStock(saved);
+        return toResponse(saved);
+    }
+
+
+    @Transactional
+    public PerfumeResponse archive(Long id) {
+        Perfume perfume = perfumeRepository.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Парфюм не найден"));
+        if (perfume.getStatus() == PerfumeStatus.ARCHIVED) {
+            return toResponse(perfume);
+        }
+        perfume.setStatus(PerfumeStatus.ARCHIVED);
+        Perfume saved = perfumeRepository.save(perfume);
+
+        Long actorId = SecurityUtils.currentUserIdOr(null);
+        auditLogService.log(actorId, "PERFUME_ARCHIVED", "PERFUME", saved.getId(), saved.getBrand() + " " + saved.getName());
+        return toResponse(saved);
+    }
+
+    @Transactional
+    public PerfumeResponse restore(Long id) {
+        Perfume perfume = perfumeRepository.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Парфюм не найден"));
+        if (perfume.getStatus() == PerfumeStatus.ACTIVE) {
+            return toResponse(perfume);
+        }
+        perfume.setStatus(PerfumeStatus.ACTIVE);
+        Perfume saved = perfumeRepository.save(perfume);
+
+        Long actorId = SecurityUtils.currentUserIdOr(null);
+        auditLogService.log(actorId, "PERFUME_RESTORED", "PERFUME", saved.getId(), saved.getBrand() + " " + saved.getName());
         notifyIfLowStock(saved);
         return toResponse(saved);
     }

@@ -5,6 +5,6 @@ import jakarta.validation.constraints.NotNull;
 
 public record SaleItemRequest(
         @NotNull Long perfumeId,
-        @Min(1) Integer quantity
+        @NotNull @Min(1) Integer quantity
 ) {
 }

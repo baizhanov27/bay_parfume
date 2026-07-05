@@ -14,6 +14,8 @@ public interface PerfumeRepository extends JpaRepository<Perfume, Long> {
 
     Optional<Perfume> findBySku(String sku);
 
+    Optional<Perfume> findBySkuIgnoreCase(String sku);
+
     boolean existsBySkuIgnoreCase(String sku);
 
     List<Perfume> findAllByOrderByBrandAscNameAsc();

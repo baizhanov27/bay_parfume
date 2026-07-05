@@ -2763,3 +2763,12 @@ a,
 .movement-delta.negative {
   color: #ff9b9b;
 }
+
+.compact-grid {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.report-date-input {
+  width: auto;
+  min-width: 160px;
+}
