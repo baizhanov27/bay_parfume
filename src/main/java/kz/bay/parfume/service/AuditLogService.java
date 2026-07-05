@@ -1,5 +1,6 @@
 package kz.bay.parfume.service;
 
+import jakarta.servlet.http.HttpServletRequest;
 import kz.bay.parfume.dto.audit.AuditLogResponse;
 import kz.bay.parfume.entity.audit.AuditLog;
 import kz.bay.parfume.repository.AuditLogRepository;
@@ -7,6 +8,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -32,8 +35,29 @@ public class AuditLogService {
         entry.setEntityType(entityType);
         entry.setEntityId(entityId);
         entry.setDetails(details);
+        enrichWithRequestContext(entry);
         entry.setCreatedAt(OffsetDateTime.now());
         auditLogRepository.save(entry);
+    }
+
+    private void enrichWithRequestContext(AuditLog entry) {
+        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) {
+            return;
+        }
+        HttpServletRequest request = attributes.getRequest();
+        String forwardedFor = request.getHeader("X-Forwarded-For");
+        String ipAddress = forwardedFor == null || forwardedFor.isBlank()
+                ? request.getRemoteAddr()
+                : forwardedFor.split(",")[0].trim();
+        entry.setIpAddress(truncate(ipAddress, 80));
+        entry.setUserAgent(truncate(request.getHeader("User-Agent"), 255));
+    }
+
+    private String truncate(String value, int maxLength) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() <= maxLength ? value : value.substring(0, maxLength);
     }
 
     private AuditLogResponse toResponse(AuditLog log) {
@@ -44,6 +68,8 @@ public class AuditLogService {
                 log.getEntityType(),
                 log.getEntityId(),
                 log.getDetails(),
+                log.getIpAddress(),
+                log.getUserAgent(),
                 log.getCreatedAt()
         );
     }

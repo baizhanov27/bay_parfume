@@ -10,6 +10,7 @@ public record ExpenseResponse(
         BigDecimal amount,
         String comment,
         Long createdByUserId,
+        Long cashShiftId,
         OffsetDateTime createdAt
 ) {
 }

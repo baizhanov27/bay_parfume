@@ -3,7 +3,9 @@ package kz.bay.parfume.service;
 import kz.bay.parfume.dto.expense.ExpenseRequest;
 import kz.bay.parfume.dto.expense.ExpenseResponse;
 import kz.bay.parfume.entity.expense.Expense;
+import kz.bay.parfume.enums.CashShiftStatus;
 import kz.bay.parfume.exception.ApiException;
+import kz.bay.parfume.repository.CashShiftRepository;
 import kz.bay.parfume.repository.ExpenseRepository;
 import kz.bay.parfume.security.SecurityUtils;
 import kz.bay.parfume.util.MoneyUtils;
@@ -21,6 +23,7 @@ import java.util.List;
 public class ExpenseService {
 
     private final ExpenseRepository expenseRepository;
+    private final CashShiftRepository cashShiftRepository;
     private final TelegramBotService telegramBotService;
     private final AuditLogService auditLogService;
 
@@ -44,6 +47,8 @@ public class ExpenseService {
         expense.setAmount(MoneyUtils.tenge(request.amount()));
         expense.setComment(request.comment());
         expense.setCreatedByUserId(actorId);
+        cashShiftRepository.findFirstByStatusOrderByOpenedAtDesc(CashShiftStatus.OPEN)
+                .ifPresent(shift -> expense.setCashShiftId(shift.getId()));
         expense.setCreatedAt(OffsetDateTime.now());
         Expense saved = expenseRepository.save(expense);
 
@@ -60,6 +65,7 @@ public class ExpenseService {
                 expense.getAmount(),
                 expense.getComment(),
                 expense.getCreatedByUserId(),
+                expense.getCashShiftId(),
                 expense.getCreatedAt()
         );
     }

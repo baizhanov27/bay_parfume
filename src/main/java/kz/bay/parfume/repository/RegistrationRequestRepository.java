@@ -11,6 +11,8 @@ public interface RegistrationRequestRepository extends JpaRepository<Registratio
 
     List<RegistrationRequest> findAllByStatusOrderByCreatedAtDesc(RegistrationStatus status);
 
+    List<RegistrationRequest> findAllByOrderByCreatedAtDesc();
+
     boolean existsByEmailIgnoreCaseAndStatus(String email, RegistrationStatus status);
 
     Optional<RegistrationRequest> findFirstByTelegramChatIdAndStatusOrderByCreatedAtDesc(String telegramChatId, RegistrationStatus status);

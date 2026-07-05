@@ -1,6 +1,7 @@
 package kz.bay.parfume.controller;
 
 import kz.bay.parfume.dto.common.ApiResponse;
+import kz.bay.parfume.dto.perfume.PerfumeResponse;
 import kz.bay.parfume.dto.report.CashShiftReportResponse;
 import kz.bay.parfume.dto.report.DailyReportResponse;
 import kz.bay.parfume.service.ReportService;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.util.List;
 
 @RestController
 @RequiredArgsConstructor
@@ -32,5 +34,10 @@ public class ReportController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date
     ) {
         return ApiResponse.ok(reportService.getDailyReport(date));
+    }
+
+    @GetMapping("/low-stock")
+    public ApiResponse<List<PerfumeResponse>> lowStock() {
+        return ApiResponse.ok(reportService.getLowStockReport());
     }
 }

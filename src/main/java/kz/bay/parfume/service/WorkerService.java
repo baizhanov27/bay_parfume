@@ -1,8 +1,10 @@
 package kz.bay.parfume.service;
 
+import kz.bay.parfume.dto.auth.UserRoleUpdateRequest;
 import kz.bay.parfume.dto.auth.UserStatusUpdateRequest;
 import kz.bay.parfume.dto.auth.WorkerResponse;
 import kz.bay.parfume.entity.auth.User;
+import kz.bay.parfume.enums.Role;
 import kz.bay.parfume.enums.UserStatus;
 import kz.bay.parfume.exception.ApiException;
 import kz.bay.parfume.repository.UserRepository;
@@ -11,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.util.List;
 
@@ -31,16 +34,81 @@ public class WorkerService {
 
     @Transactional
     public WorkerResponse updateStatus(Long userId, UserStatusUpdateRequest request) {
+        validateStatusTransitionRequest(request);
+
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Сотрудник не найден"));
+        Long actorId = SecurityUtils.currentUserIdOr(null);
+
+        if (request.status() == UserStatus.DISABLED) {
+            preventSelfDisable(user, actorId);
+            preventLastActiveAdminDisable(user);
+        }
+
+        UserStatus previousStatus = user.getStatus();
         user.setStatus(request.status());
         User saved = userRepository.save(user);
 
         if (request.status() == UserStatus.DISABLED) {
-            telegramBotService.notifyUser(saved.getTelegramChatId(), "Ваш доступ отключён." + (request.reason() == null ? "" : " Причина: " + request.reason()));
+            telegramBotService.notifyUser(saved.getTelegramChatId(), "Ваш доступ отключён." + formatReason(request.reason()));
         }
-        auditLogService.log(SecurityUtils.currentUserIdOr(null), "USER_STATUS_UPDATED", "USER", saved.getId(), "status=" + saved.getStatus() + "; reason=" + request.reason());
+        auditLogService.log(actorId, "USER_STATUS_UPDATED", "USER", saved.getId(),
+                "status=" + previousStatus + "->" + saved.getStatus() + "; reason=" + normalizeReason(request.reason()));
         return toResponse(saved);
+    }
+
+
+    @Transactional
+    public WorkerResponse updateRole(Long userId, UserRoleUpdateRequest request) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Сотрудник не найден"));
+        Long actorId = SecurityUtils.currentUserIdOr(null);
+
+        if (actorId != null && actorId.equals(user.getId())) {
+            throw new ApiException(HttpStatus.CONFLICT, "Нельзя менять роль собственного аккаунта");
+        }
+        if (user.getRole() == Role.ADMIN && request.role() != Role.ADMIN
+                && user.getStatus() == UserStatus.ACTIVE
+                && userRepository.countByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE) <= 1) {
+            throw new ApiException(HttpStatus.CONFLICT, "Нельзя понизить роль последнего активного ADMIN");
+        }
+
+        Role previousRole = user.getRole();
+        user.setRole(request.role());
+        User saved = userRepository.save(user);
+        auditLogService.log(actorId, "USER_ROLE_UPDATED", "USER", saved.getId(),
+                "role=" + previousRole + "->" + saved.getRole());
+        return toResponse(saved);
+    }
+
+    private void validateStatusTransitionRequest(UserStatusUpdateRequest request) {
+        if (request.status() == UserStatus.PENDING_PASSWORD) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Через управление работниками можно ставить только ACTIVE или DISABLED");
+        }
+        if (request.status() == UserStatus.DISABLED && !StringUtils.hasText(request.reason())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Укажите причину отключения сотрудника");
+        }
+    }
+
+    private void preventSelfDisable(User user, Long actorId) {
+        if (actorId != null && actorId.equals(user.getId())) {
+            throw new ApiException(HttpStatus.CONFLICT, "Нельзя отключить собственный аккаунт");
+        }
+    }
+
+    private void preventLastActiveAdminDisable(User user) {
+        if (user.getRole() == Role.ADMIN && user.getStatus() == UserStatus.ACTIVE
+                && userRepository.countByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE) <= 1) {
+            throw new ApiException(HttpStatus.CONFLICT, "Нельзя отключить последнего активного ADMIN");
+        }
+    }
+
+    private String formatReason(String reason) {
+        return StringUtils.hasText(reason) ? " Причина: " + reason.trim() : "";
+    }
+
+    private String normalizeReason(String reason) {
+        return StringUtils.hasText(reason) ? reason.trim() : "";
     }
 
     private WorkerResponse toResponse(User user) {

@@ -28,6 +28,10 @@ public class AuditLog extends BaseEntity {
     @Column(columnDefinition = "TEXT")
     private String details;
 
+    private String ipAddress;
+
+    private String userAgent;
+
     @Column(nullable = false)
     private OffsetDateTime createdAt;
 }

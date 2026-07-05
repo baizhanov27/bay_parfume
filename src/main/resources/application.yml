@@ -29,11 +29,13 @@ springdoc:
     path: /swagger-ui.html
 
 app:
-  frontend-origin: ${FRONTEND_ORIGIN:http://localhost:5174}
+  production-mode: ${APP_PRODUCTION_MODE:false}
+  frontend-origin: ${CORS_ALLOWED_ORIGINS:${FRONTEND_ORIGIN:http://localhost:5174}}
   business-time-zone: ${BUSINESS_TIME_ZONE:Asia/Bishkek}
   jwt:
     secret: ${JWT_SECRET:replace-with-long-random-secret-for-dev-only}
-    ttl-minutes: ${JWT_TTL_MINUTES:720}
+    ttl-minutes: ${JWT_TTL_MINUTES:60}
+    refresh-ttl-days: ${JWT_REFRESH_TTL_DAYS:30}
   telegram:
     bot-token: ${TELEGRAM_BOT_TOKEN:}
     admin-chat-ids: ${TELEGRAM_ADMIN_CHAT_IDS:}
@@ -45,3 +47,17 @@ app:
     email: ${INITIAL_ADMIN_EMAIL:}
     password: ${INITIAL_ADMIN_PASSWORD:}
     full-name: ${INITIAL_ADMIN_FULL_NAME:BAY Admin}
+  rate-limit:
+    login:
+      max-attempts: ${RATE_LIMIT_LOGIN_MAX_ATTEMPTS:10}
+      window-minutes: ${RATE_LIMIT_LOGIN_WINDOW_MINUTES:15}
+    telegram:
+      max-attempts: ${RATE_LIMIT_TELEGRAM_MAX_ATTEMPTS:60}
+      window-minutes: ${RATE_LIMIT_TELEGRAM_WINDOW_MINUTES:1}
+
+logging:
+  level:
+    root: INFO
+    kz.bay.parfume: INFO
+    org.springframework.security: WARN
+    org.hibernate.SQL: WARN

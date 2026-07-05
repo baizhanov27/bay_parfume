@@ -9,11 +9,13 @@ import kz.bay.parfume.entity.sale.Sale;
 import kz.bay.parfume.entity.sale.SaleItem;
 import kz.bay.parfume.enums.CashShiftStatus;
 import kz.bay.parfume.enums.PerfumeStatus;
+import kz.bay.parfume.enums.Role;
 import kz.bay.parfume.exception.ApiException;
 import kz.bay.parfume.repository.CashShiftRepository;
 import kz.bay.parfume.repository.PerfumeRepository;
 import kz.bay.parfume.repository.SaleItemRepository;
 import kz.bay.parfume.repository.SaleRepository;
+import kz.bay.parfume.security.AuthenticatedUser;
 import kz.bay.parfume.security.SecurityUtils;
 import kz.bay.parfume.util.MoneyUtils;
 import lombok.RequiredArgsConstructor;
@@ -43,15 +45,23 @@ public class SaleService {
 
     @Transactional(readOnly = true)
     public List<SaleResponse> findAll() {
-        return saleRepository.findAllByOrderByCreatedAtDesc().stream()
+        AuthenticatedUser currentUser = SecurityUtils.requireCurrentUser();
+        List<Sale> sales = currentUser.role() == Role.ADMIN
+                ? saleRepository.findAllByOrderByCreatedAtDesc()
+                : saleRepository.findAllByTraderIdOrderByCreatedAtDesc(currentUser.id());
+        return sales.stream()
                 .map(this::toResponse)
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public SaleResponse findById(Long id) {
+        AuthenticatedUser currentUser = SecurityUtils.requireCurrentUser();
         Sale sale = saleRepository.findById(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Продажа не найдена"));
+        if (currentUser.role() != Role.ADMIN && !currentUser.id().equals(sale.getTraderId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "TRADER может видеть только свои продажи");
+        }
         return toResponse(sale);
     }
 

@@ -1,6 +1,7 @@
 package kz.bay.parfume.controller;
 
 import jakarta.validation.Valid;
+import kz.bay.parfume.dto.auth.UserRoleUpdateRequest;
 import kz.bay.parfume.dto.auth.UserStatusUpdateRequest;
 import kz.bay.parfume.dto.auth.WorkerResponse;
 import kz.bay.parfume.dto.common.ApiResponse;
@@ -30,5 +31,10 @@ public class WorkerController {
     @PatchMapping("/{id}/status")
     public ApiResponse<WorkerResponse> updateStatus(@PathVariable Long id, @Valid @RequestBody UserStatusUpdateRequest request) {
         return ApiResponse.ok("Статус сотрудника обновлён", workerService.updateStatus(id, request));
+    }
+
+    @PatchMapping("/{id}/role")
+    public ApiResponse<WorkerResponse> updateRole(@PathVariable Long id, @Valid @RequestBody UserRoleUpdateRequest request) {
+        return ApiResponse.ok("Роль сотрудника обновлена", workerService.updateRole(id, request));
     }
 }

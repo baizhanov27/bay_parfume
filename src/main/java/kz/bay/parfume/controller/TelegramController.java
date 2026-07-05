@@ -1,5 +1,6 @@
 package kz.bay.parfume.controller;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import kz.bay.parfume.config.TelegramProperties;
 import kz.bay.parfume.dto.common.ApiResponse;
@@ -7,8 +8,10 @@ import kz.bay.parfume.dto.registration.RegistrationRequestResponse;
 import kz.bay.parfume.dto.registration.TelegramRegistrationRequest;
 import kz.bay.parfume.dto.telegram.TelegramUpdate;
 import kz.bay.parfume.exception.ApiException;
+import kz.bay.parfume.service.RateLimitService;
 import kz.bay.parfume.service.RegistrationService;
 import kz.bay.parfume.telegram.TelegramUpdateRouter;
+import kz.bay.parfume.util.RequestUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -16,6 +19,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
 @RestController
 @RequiredArgsConstructor
@@ -28,12 +34,15 @@ public class TelegramController {
     private final RegistrationService registrationService;
     private final TelegramProperties telegramProperties;
     private final TelegramUpdateRouter telegramUpdateRouter;
+    private final RateLimitService rateLimitService;
 
     @PostMapping("/registration")
     public ApiResponse<RegistrationRequestResponse> createRegistration(
             @RequestHeader(value = REGISTRATION_SECRET_HEADER, required = false) String registrationSecret,
-            @Valid @RequestBody TelegramRegistrationRequest request
+            @Valid @RequestBody TelegramRegistrationRequest request,
+            HttpServletRequest servletRequest
     ) {
+        rateLimitService.checkTelegram(RequestUtils.clientIp(servletRequest), "registration");
         validateRegistrationSecret(registrationSecret);
         return ApiResponse.ok("Заявка отправлена ADMIN на проверку", registrationService.createFromTelegram(request));
     }
@@ -41,8 +50,10 @@ public class TelegramController {
     @PostMapping("/webhook")
     public ApiResponse<Void> webhook(
             @RequestHeader(value = WEBHOOK_SECRET_HEADER, required = false) String webhookSecret,
-            @RequestBody TelegramUpdate update
+            @RequestBody TelegramUpdate update,
+            HttpServletRequest servletRequest
     ) {
+        rateLimitService.checkTelegram(RequestUtils.clientIp(servletRequest), "webhook");
         validateWebhookSecret(webhookSecret);
         telegramUpdateRouter.handle(update);
         return ApiResponse.ok("Telegram update обработан", null);
@@ -52,7 +63,7 @@ public class TelegramController {
         if (!telegramProperties.registrationSecretEnabled()) {
             return;
         }
-        if (!telegramProperties.registrationSecret().equals(registrationSecret)) {
+        if (!secretsEqual(telegramProperties.registrationSecret(), registrationSecret)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Некорректный Telegram registration secret");
         }
     }
@@ -61,8 +72,18 @@ public class TelegramController {
         if (!telegramProperties.webhookSecretEnabled()) {
             return;
         }
-        if (!telegramProperties.webhookSecret().equals(webhookSecret)) {
+        if (!secretsEqual(telegramProperties.webhookSecret(), webhookSecret)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Некорректный Telegram webhook secret");
         }
+    }
+
+    private boolean secretsEqual(String expected, String actual) {
+        if (expected == null || actual == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8),
+                actual.getBytes(StandardCharsets.UTF_8)
+        );
     }
 }

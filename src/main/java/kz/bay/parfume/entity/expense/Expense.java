@@ -30,6 +30,8 @@ public class Expense extends BaseEntity {
     @Column(nullable = false)
     private Long createdByUserId;
 
+    private Long cashShiftId;
+
     @Column(nullable = false)
     private OffsetDateTime createdAt;
 }

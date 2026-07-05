@@ -30,13 +30,18 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
-                                "/api/auth/**",
+                                "/api/auth/login",
+                                "/api/auth/refresh",
+                                "/api/auth/logout",
+                                "/api/auth/password/setup",
+                                "/api/auth/password/setup/verify",
                                 "/api/telegram/**",
                                 "/api/health",
                                 "/swagger-ui.html",
                                 "/swagger-ui/**",
                                 "/v3/api-docs/**"
                         ).permitAll()
+                        .requestMatchers("/api/auth/me").authenticated()
                         .requestMatchers("/api/admin/**", "/api/reports/**", "/api/expenses/**", "/api/audit-log/**")
                         .hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/perfumes/**").hasRole("ADMIN")

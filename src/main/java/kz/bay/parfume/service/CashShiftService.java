@@ -6,6 +6,7 @@ import kz.bay.parfume.dto.cash.OpenShiftRequest;
 import kz.bay.parfume.dto.report.CashShiftReportResponse;
 import kz.bay.parfume.entity.cash.CashShift;
 import kz.bay.parfume.enums.CashShiftStatus;
+import kz.bay.parfume.enums.Role;
 import kz.bay.parfume.exception.ApiException;
 import kz.bay.parfume.repository.CashShiftRepository;
 import kz.bay.parfume.security.SecurityUtils;
@@ -67,6 +68,14 @@ public class CashShiftService {
         }
 
         Long actorId = SecurityUtils.requireCurrentUserId();
+        boolean traderClosingForeignShift = SecurityUtils.currentUser()
+                .filter(user -> user.role() == Role.TRADER)
+                .map(user -> !user.id().equals(shift.getOpenedByUserId()))
+                .orElse(false);
+        if (traderClosingForeignShift) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "TRADER может закрыть только свою кассовую смену");
+        }
+
         shift.setClosedByUserId(actorId);
         shift.setClosingCash(MoneyUtils.tenge(request.closingCash()));
         shift.setClosedAt(OffsetDateTime.now());

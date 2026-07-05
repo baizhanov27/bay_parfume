@@ -299,3 +299,87 @@ databaseChangeLog:
               ALTER TABLE cash_shifts ADD CONSTRAINT chk_cash_shifts_closed_fields CHECK ((status = 'OPEN' AND closed_at IS NULL AND closing_cash IS NULL) OR (status = 'CLOSED' AND closed_at IS NOT NULL AND closing_cash IS NOT NULL));
               ALTER TABLE sales ADD CONSTRAINT chk_sales_payment_method_valid CHECK (payment_method IN ('CASH', 'CARD', 'TRANSFER', 'MIXED'));
               ALTER TABLE perfumes ADD CONSTRAINT chk_perfumes_status_valid CHECK (status IN ('ACTIVE', 'ARCHIVED'));
+  - changeSet:
+      id: 006-production-auth-audit-expense-hardening
+      author: codex
+      changes:
+        - createTable:
+            tableName: refresh_tokens
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true } }
+              - column: { name: user_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: token_hash, type: VARCHAR(128), constraints: { nullable: false, unique: true } }
+              - column: { name: expires_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: last_used_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: revoked_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: revoke_reason, type: VARCHAR(160) }
+        - addColumn:
+            tableName: expenses
+            columns:
+              - column: { name: cash_shift_id, type: BIGINT }
+        - addColumn:
+            tableName: audit_log
+            columns:
+              - column: { name: ip_address, type: VARCHAR(80) }
+              - column: { name: user_agent, type: VARCHAR(255) }
+        - addForeignKeyConstraint:
+            baseTableName: refresh_tokens
+            baseColumnNames: user_id
+            referencedTableName: users
+            referencedColumnNames: id
+            constraintName: fk_refresh_tokens_user
+        - addForeignKeyConstraint:
+            baseTableName: expenses
+            baseColumnNames: cash_shift_id
+            referencedTableName: cash_shifts
+            referencedColumnNames: id
+            constraintName: fk_expenses_cash_shift
+        - createIndex:
+            tableName: refresh_tokens
+            indexName: idx_refresh_tokens_user_id
+            columns:
+              - column: { name: user_id }
+        - createIndex:
+            tableName: refresh_tokens
+            indexName: idx_refresh_tokens_expires_at
+            columns:
+              - column: { name: expires_at }
+        - createIndex:
+            tableName: expenses
+            indexName: idx_expenses_cash_shift_id
+            columns:
+              - column: { name: cash_shift_id }
+        - createIndex:
+            tableName: audit_log
+            indexName: idx_audit_log_actor_created_at
+            columns:
+              - column: { name: actor_user_id }
+              - column: { name: created_at }
+  - changeSet:
+      id: 007-production-read-model-indexes
+      author: codex
+      changes:
+        - createIndex:
+            tableName: sales
+            indexName: idx_sales_trader_created_at
+            columns:
+              - column: { name: trader_id }
+              - column: { name: created_at }
+        - createIndex:
+            tableName: sales
+            indexName: idx_sales_shift_created_at
+            columns:
+              - column: { name: shift_id }
+              - column: { name: created_at }
+        - createIndex:
+            tableName: perfumes
+            indexName: idx_perfumes_status_stock
+            columns:
+              - column: { name: status }
+              - column: { name: stock_quantity }
+        - createIndex:
+            tableName: registration_requests
+            indexName: idx_registration_requests_processed_at
+            columns:
+              - column: { name: processed_at }

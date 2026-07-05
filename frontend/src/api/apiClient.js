@@ -1,5 +1,6 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 const TOKEN_KEY = 'bay_access_token';
+const REFRESH_TOKEN_KEY = 'bay_refresh_token';
 const USER_KEY = 'bay_auth_user';
 
 export class ApiError extends Error {
@@ -26,7 +27,54 @@ async function parsePayload(response) {
   }
 }
 
-async function request(path, options = {}) {
+function saveAuthPayload(authResponse) {
+  localStorage.setItem(TOKEN_KEY, authResponse.accessToken);
+  if (authResponse.refreshToken) {
+    localStorage.setItem(REFRESH_TOKEN_KEY, authResponse.refreshToken);
+  }
+  localStorage.setItem(USER_KEY, JSON.stringify({
+    id: authResponse.userId,
+    fullName: authResponse.fullName,
+    role: authResponse.role
+  }));
+}
+
+async function refreshAccessToken() {
+  const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+  if (!refreshToken) return false;
+
+  const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken })
+  });
+  const payload = await parsePayload(response);
+  if (!response.ok) {
+    authStorage.clear();
+    return false;
+  }
+  const data = payload?.data ?? payload;
+  if (!data?.accessToken) {
+    authStorage.clear();
+    return false;
+  }
+  saveAuthPayload(data);
+  return true;
+}
+
+function extractErrorMessage(payload, status) {
+  if (!payload) return `API error ${status}`;
+  if (typeof payload === 'string') return payload;
+  if (payload.message) return payload.message;
+  if (payload.error) return payload.error;
+  if (payload.details && typeof payload.details === 'object') {
+    const first = Object.entries(payload.details)[0];
+    if (first) return `${first[0]}: ${first[1]}`;
+  }
+  return `API error ${status}`;
+}
+
+async function request(path, options = {}, retryOnUnauthorized = true) {
   const headers = {
     ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     ...authHeaders(),
@@ -41,11 +89,16 @@ async function request(path, options = {}) {
   const payload = await parsePayload(response);
 
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403) {
-      localStorage.removeItem(TOKEN_KEY);
-      localStorage.removeItem(USER_KEY);
+    if (response.status === 401 && retryOnUnauthorized && !path.startsWith('/auth/')) {
+      const refreshed = await refreshAccessToken();
+      if (refreshed) {
+        return request(path, options, false);
+      }
     }
-    const message = payload?.message || payload?.error || `API error ${response.status}`;
+    if (response.status === 401) {
+      authStorage.clear();
+    }
+    const message = extractErrorMessage(payload, response.status);
     throw new ApiError(message, response.status, payload);
   }
 
@@ -61,6 +114,7 @@ async function request(path, options = {}) {
 
 export const authStorage = {
   getToken: () => localStorage.getItem(TOKEN_KEY),
+  getRefreshToken: () => localStorage.getItem(REFRESH_TOKEN_KEY),
   getUser: () => {
     const raw = localStorage.getItem(USER_KEY);
     if (!raw) return null;
@@ -71,15 +125,10 @@ export const authStorage = {
       return null;
     }
   },
-  save: (authResponse) => {
-    localStorage.setItem(TOKEN_KEY, authResponse.accessToken);
-    localStorage.setItem(USER_KEY, JSON.stringify({
-      fullName: authResponse.fullName,
-      role: authResponse.role
-    }));
-  },
+  save: saveAuthPayload,
   clear: () => {
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(REFRESH_TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
   }
 };

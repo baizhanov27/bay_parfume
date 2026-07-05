@@ -7,6 +7,7 @@ import kz.bay.parfume.entity.auth.PasswordSetupToken;
 import kz.bay.parfume.entity.auth.RegistrationRequest;
 import kz.bay.parfume.entity.auth.User;
 import kz.bay.parfume.enums.RegistrationStatus;
+import kz.bay.parfume.enums.Role;
 import kz.bay.parfume.enums.UserStatus;
 import kz.bay.parfume.exception.ApiException;
 import kz.bay.parfume.repository.PasswordSetupTokenRepository;
@@ -18,14 +19,19 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
 public class RegistrationService {
+
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+    private static final Pattern PHONE_PATTERN = Pattern.compile("^[+0-9 ()-]{7,40}$");
 
     private final RegistrationRequestRepository registrationRequestRepository;
     private final UserRepository userRepository;
@@ -39,21 +45,29 @@ public class RegistrationService {
 
     @Transactional
     public RegistrationRequestResponse createFromTelegram(TelegramRegistrationRequest request) {
-        if (userRepository.existsByEmailIgnoreCase(request.email())) {
+        validateTelegramRegistrationRequest(request);
+
+        String email = normalizeEmail(request.email());
+        String fullName = request.fullName().trim();
+        String phone = request.phone().trim();
+        String telegramChatId = request.telegramChatId().trim();
+        String telegramUserId = StringUtils.hasText(request.telegramUserId()) ? request.telegramUserId().trim() : null;
+
+        if (userRepository.existsByEmailIgnoreCase(email)) {
             throw new ApiException(HttpStatus.CONFLICT, "Пользователь с таким email уже существует");
         }
-        if (registrationRequestRepository.existsByEmailIgnoreCaseAndStatus(request.email(), RegistrationStatus.PENDING)) {
+        if (registrationRequestRepository.existsByEmailIgnoreCaseAndStatus(email, RegistrationStatus.PENDING)) {
             throw new ApiException(HttpStatus.CONFLICT, "Заявка с таким email уже ожидает проверки");
         }
 
         RegistrationRequest registration = new RegistrationRequest();
-        registration.setFullName(request.fullName().trim());
-        registration.setPhone(request.phone());
-        registration.setEmail(request.email().trim().toLowerCase());
+        registration.setFullName(fullName);
+        registration.setPhone(phone);
+        registration.setEmail(email);
         registration.setRequestedRole(request.requestedRole());
         registration.setStatus(RegistrationStatus.PENDING);
-        registration.setTelegramChatId(request.telegramChatId());
-        registration.setTelegramUserId(request.telegramUserId());
+        registration.setTelegramChatId(telegramChatId);
+        registration.setTelegramUserId(telegramUserId);
         RegistrationRequest saved = registrationRequestRepository.save(registration);
 
         telegramBotService.notifyAdmins("Новая заявка на регистрацию: " + saved.getFullName() + " (" + saved.getRequestedRole() + ")");
@@ -63,10 +77,18 @@ public class RegistrationService {
     }
 
     @Transactional(readOnly = true)
-    public List<RegistrationRequestResponse> getPendingRequests() {
-        return registrationRequestRepository.findAllByStatusOrderByCreatedAtDesc(RegistrationStatus.PENDING).stream()
+    public List<RegistrationRequestResponse> getRequests(RegistrationStatus status) {
+        List<RegistrationRequest> requests = status == null
+                ? registrationRequestRepository.findAllByOrderByCreatedAtDesc()
+                : registrationRequestRepository.findAllByStatusOrderByCreatedAtDesc(status);
+        return requests.stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<RegistrationRequestResponse> getPendingRequests() {
+        return getRequests(RegistrationStatus.PENDING);
     }
 
     @Transactional
@@ -90,8 +112,9 @@ public class RegistrationService {
         User savedUser = userRepository.save(user);
 
         Long actorId = SecurityUtils.currentUserIdOr(null);
+        String adminComment = normalizeComment(request.adminComment());
         registration.setStatus(RegistrationStatus.APPROVED);
-        registration.setAdminComment(request.adminComment());
+        registration.setAdminComment(adminComment);
         registration.setProcessedAt(OffsetDateTime.now());
         registration.setProcessedByUserId(actorId);
         registrationRequestRepository.save(registration);
@@ -117,14 +140,47 @@ public class RegistrationService {
             throw new ApiException(HttpStatus.CONFLICT, "Заявка уже обработана");
         }
         Long actorId = SecurityUtils.currentUserIdOr(null);
+        String adminComment = normalizeComment(request.adminComment());
         registration.setStatus(RegistrationStatus.REJECTED);
-        registration.setAdminComment(request.adminComment());
+        registration.setAdminComment(adminComment);
         registration.setProcessedAt(OffsetDateTime.now());
         registration.setProcessedByUserId(actorId);
         registrationRequestRepository.save(registration);
 
-        telegramBotService.notifyUser(registration.getTelegramChatId(), "Регистрация отклонена." + (request.adminComment() == null ? "" : " Причина: " + request.adminComment()));
-        auditLogService.log(actorId, "REGISTRATION_REJECTED", "REGISTRATION_REQUEST", registration.getId(), request.adminComment());
+        telegramBotService.notifyUser(registration.getTelegramChatId(), "Регистрация отклонена." + (adminComment == null ? "" : " Причина: " + adminComment));
+        auditLogService.log(actorId, "REGISTRATION_REJECTED", "REGISTRATION_REQUEST", registration.getId(), adminComment);
+    }
+
+    private void validateTelegramRegistrationRequest(TelegramRegistrationRequest request) {
+        if (request == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Данные регистрации не переданы");
+        }
+        if (!StringUtils.hasText(request.fullName()) || request.fullName().trim().length() < 3 || request.fullName().trim().length() > 120) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Имя должно быть от 3 до 120 символов");
+        }
+        if (!StringUtils.hasText(request.phone()) || !PHONE_PATTERN.matcher(request.phone().trim()).matches()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Телефон выглядит некорректно");
+        }
+        if (!StringUtils.hasText(request.email()) || !EMAIL_PATTERN.matcher(normalizeEmail(request.email())).matches() || normalizeEmail(request.email()).length() > 180) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Email выглядит некорректно");
+        }
+        if (request.requestedRole() != Role.ADMIN && request.requestedRole() != Role.TRADER) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Роль должна быть ADMIN или TRADER");
+        }
+        if (!StringUtils.hasText(request.telegramChatId()) || request.telegramChatId().trim().length() > 80) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Telegram chat id не передан или слишком длинный");
+        }
+        if (StringUtils.hasText(request.telegramUserId()) && request.telegramUserId().trim().length() > 80) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Telegram user id слишком длинный");
+        }
+    }
+
+    private String normalizeEmail(String email) {
+        return email == null ? "" : email.trim().toLowerCase();
+    }
+
+    private String normalizeComment(String comment) {
+        return StringUtils.hasText(comment) ? comment.trim() : null;
     }
 
     private RegistrationRequestResponse toResponse(RegistrationRequest request) {

@@ -75,6 +75,7 @@ const state = {
   inventoryView: "grid",
   perfumes: [],
   requests: [],
+  registrationFilter: "PENDING",
   expenses: [],
   workers: [],
   auditLog: [],
@@ -217,7 +218,7 @@ async function run(action, successMessage) {
     const message = error.message || "Операция не выполнена";
     state.error = message;
     showToast("Ошибка", message);
-    if (error.status === 401 || error.status === 403) {
+    if (error.status === 401) {
       logout(false);
     }
     return null;
@@ -238,6 +239,18 @@ async function loadWorkspace() {
   render();
 
   try {
+    const currentUser = await apiClient.get("/auth/me");
+    if (currentUser) {
+      state.user = currentUser;
+      authStorage.save({
+        accessToken: state.token,
+        refreshToken: authStorage.getRefreshToken(),
+        userId: currentUser.id,
+        fullName: currentUser.fullName,
+        role: currentUser.role
+      });
+    }
+
     const [perfumes, shift, expenses, sales] = await Promise.all([
       apiClient.get("/perfumes"),
       apiClient.get("/cash-shifts/current").catch(() => null),
@@ -258,7 +271,7 @@ async function loadWorkspace() {
     state.error = "";
   } catch (error) {
     state.error = error.message || "Не удалось загрузить данные";
-    if (error.status === 401 || error.status === 403) {
+    if (error.status === 401) {
       logout(false);
     }
   } finally {
@@ -270,8 +283,9 @@ async function loadWorkspace() {
 
 async function loadAdminData(shouldRender = true) {
   if (!isAdmin()) return;
+  const registrationQuery = state.registrationFilter === "ALL" ? "" : `?status=${state.registrationFilter}`;
   const [requests, workers, auditLog] = await Promise.all([
-    apiClient.get("/admin/registrations"),
+    apiClient.get(`/admin/registrations${registrationQuery}`),
     apiClient.get("/admin/workers"),
     apiClient.get("/audit-log"),
   ]);
@@ -292,6 +306,10 @@ async function loadReport(shouldRender = true) {
 }
 
 function logout(show = true) {
+  const refreshToken = authStorage.getRefreshToken();
+  if (refreshToken) {
+    apiClient.post("/auth/logout", { refreshToken }).catch(() => {});
+  }
   authStorage.clear();
   state.token = null;
   state.user = null;
@@ -310,9 +328,6 @@ function render() {
     return;
   }
 
-  if (state.page && adminPages.includes(state.page) && !isAdmin()) {
-    state.page = "cash";
-  }
 
   app.innerHTML = `
     <div class="app-shell">
@@ -428,15 +443,27 @@ function renderTopbar() {
 function renderPage() {
   switch (state.page) {
     case "warehouse": return renderWarehouse();
-    case "admin": return isAdmin() ? renderAdmin() : renderCash();
-    case "reports": return isAdmin() ? renderReports() : renderCash();
-    case "workers": return isAdmin() ? renderWorkers() : renderCash();
-    case "expenses": return isAdmin() ? renderExpenses() : renderCash();
-    case "log": return isAdmin() ? renderLog() : renderCash();
-    case "settings": return isAdmin() ? renderSettings() : renderCash();
+    case "admin": return isAdmin() ? renderAdmin() : renderForbidden("Админка доступна только ADMIN");
+    case "reports": return isAdmin() ? renderReports() : renderForbidden("Отчёты доступны только ADMIN");
+    case "workers": return isAdmin() ? renderWorkers() : renderForbidden("Работники доступны только ADMIN");
+    case "expenses": return isAdmin() ? renderExpenses() : renderForbidden("Расходы доступны только ADMIN");
+    case "log": return isAdmin() ? renderLog() : renderForbidden("Журнал действий доступен только ADMIN");
+    case "settings": return isAdmin() ? renderSettings() : renderForbidden("Настройки доступны только ADMIN");
     case "profile": return renderProfile();
     default: return renderCash();
   }
+}
+
+function renderForbidden(message = "Недостаточно прав") {
+  return `
+    <section class="panel forbidden-panel">
+      <div class="empty-state">
+        <div class="empty-icon">${icon("lock", 28)}</div>
+        <strong>403 · Доступ закрыт</strong>
+        <p>${escapeHtml(message)}. Backend тоже должен вернуть 403 при прямом API-запросе, потому что frontend-скрытие — это не безопасность, а декоративная ширма.</p>
+        <button class="btn btn-primary" data-page="cash">${icon("cash", 14)} Вернуться в кассу</button>
+      </div>
+    </section>`;
 }
 
 function renderCash() {
@@ -534,15 +561,25 @@ function renderInventoryTable(items) {
 }
 
 function renderAdmin() {
+  const filters = [
+    ["PENDING", "Ожидают"],
+    ["APPROVED", "Подтверждённые"],
+    ["REJECTED", "Отклонённые"],
+    ["ALL", "Все"],
+  ];
   return `
     <div class="page-head"><div><h1 class="page-title">Админ-панель</h1><p class="page-subtitle">Подтверждение Telegram-регистраций и быстрые действия ADMIN.</p></div><div class="page-actions"><button class="btn btn-secondary" data-action="refresh-admin">${icon("download", 15)} Обновить</button><button class="btn btn-primary" data-action="add-product">${icon("plus", 15)} Новый парфюм</button></div></div>
     <div class="dashboard-grid">
-      ${metricCard("Ожидают подтверждения", state.requests.length, "Telegram-заявки", "telegram")}
+      ${metricCard("Заявки", state.requests.length, state.registrationFilter === "ALL" ? "все статусы" : state.registrationFilter, "telegram")}
       ${metricCard("Парфюмов на складе", state.perfumes.length, "карточек", "warehouse")}
       ${metricCard("Низкий остаток", state.perfumes.filter((p) => p.stock <= p.minStock).length, "нужна проверка", "alert")}
       ${metricCard("Сотрудников", state.workers.length, "ADMIN/TRADER", "users")}
     </div>
-    <section class="panel"><div class="panel-head"><h2>Заявки на регистрацию</h2><p>Пользователь получит Telegram-уведомление после решения.</p></div><div class="request-list">${state.requests.map(renderRequest).join("") || renderEmptySearch("Нет заявок", "Новые регистрации появятся здесь после Telegram Bot.")}</div></section>`;
+    <section class="panel">
+      <div class="panel-head"><h2>Заявки на регистрацию</h2><p>История решений остаётся в backend и audit log, а не растворяется в воздухе, как обычно мечтает хаос.</p></div>
+      <div class="filter-pills">${filters.map(([value, label]) => `<button class="filter-pill ${state.registrationFilter === value ? "active" : ""}" data-registration-filter="${value}">${label}</button>`).join("")}</div>
+      <div class="request-list">${state.requests.map(renderRequest).join("") || renderEmptySearch("Нет заявок", "Для выбранного статуса заявок нет.")}</div>
+    </section>`;
 }
 
 function metricCard(title, value, caption, ico) {
@@ -550,7 +587,21 @@ function metricCard(title, value, caption, ico) {
 }
 
 function renderRequest(r) {
-  return `<div class="request-row"><div class="avatar">${initials(r.fullName)}</div><div class="request-copy"><strong>${escapeHtml(r.fullName)}</strong><span>${escapeHtml(r.phone || "без телефона")} · ${escapeHtml(r.email)} · ${r.requestedRole}</span></div><div class="request-actions"><button class="btn btn-secondary btn-sm" data-action="reject-user" data-id="${r.id}">${icon("x", 13)} Отклонить</button><button class="btn btn-primary btn-sm" data-action="approve-user" data-id="${r.id}">${icon("check", 13)} Подтвердить</button></div></div>`;
+  const pending = r.status === "PENDING";
+  const meta = [
+    escapeHtml(r.phone || "без телефона"),
+    escapeHtml(r.email),
+    escapeHtml(r.requestedRole),
+    `создана ${formatDateTime(r.createdAt)}`,
+    r.processedAt ? `обработана ${formatDateTime(r.processedAt)}` : null,
+    r.adminComment ? `комментарий: ${escapeHtml(r.adminComment)}` : null,
+  ].filter(Boolean).join(" · ");
+  return `<div class="request-row">
+    <div class="avatar">${initials(r.fullName)}</div>
+    <div class="request-copy"><strong>${escapeHtml(r.fullName)}</strong><span>${meta}</span></div>
+    <span class="status ${pending ? "" : "neutral"}">${statusTitle(r.status)}</span>
+    <div class="request-actions">${pending ? `<button class="btn btn-secondary btn-sm" data-action="reject-user" data-id="${r.id}">${icon("x", 13)} Отклонить</button><button class="btn btn-primary btn-sm" data-action="approve-user" data-id="${r.id}">${icon("check", 13)} Подтвердить</button>` : `<button class="btn btn-secondary btn-sm" disabled>${icon("check", 13)} Обработана</button>`}</div>
+  </div>`;
 }
 
 function renderReports() {
@@ -580,7 +631,7 @@ function renderWorkers() {
 
 function renderWorker(worker) {
   const active = worker.status === "ACTIVE";
-  return `<article class="worker-card"><div class="worker-top"><div class="worker-avatar">${initials(worker.fullName)}</div><div class="worker-copy"><strong>${escapeHtml(worker.fullName)}</strong><span>${worker.role} · ${escapeHtml(worker.email)}</span></div><span class="status ${active ? "" : "neutral"}">${statusTitle(worker.status)}</span></div><div class="worker-stats"><div class="worker-stat"><span>Телефон</span><strong>${escapeHtml(worker.phone || "—")}</strong></div><div class="worker-stat"><span>Роль</span><strong>${worker.role}</strong></div></div><div style="display:flex;gap:7px;margin-top:13px"><button class="btn ${active ? "btn-danger" : "btn-primary"} btn-sm" data-action="toggle-worker" data-id="${worker.id}" data-status="${active ? "DISABLED" : "ACTIVE"}">${icon(active ? "lock" : "unlock", 12)} ${active ? "Отключить" : "Включить"}</button></div></article>`;
+  return `<article class="worker-card"><div class="worker-top"><div class="worker-avatar">${initials(worker.fullName)}</div><div class="worker-copy"><strong>${escapeHtml(worker.fullName)}</strong><span>${worker.role} · ${escapeHtml(worker.email)}</span></div><span class="status ${active ? "" : "neutral"}">${statusTitle(worker.status)}</span></div><div class="worker-stats"><div class="worker-stat"><span>Телефон</span><strong>${escapeHtml(worker.phone || "—")}</strong></div><div class="worker-stat"><span>Роль</span><strong>${worker.role}</strong></div></div><div style="display:flex;gap:7px;margin-top:13px;flex-wrap:wrap"><button class="btn btn-secondary btn-sm" data-action="change-worker-role" data-id="${worker.id}">${icon("users", 12)} Сменить роль</button><button class="btn ${active ? "btn-danger" : "btn-primary"} btn-sm" data-action="toggle-worker" data-id="${worker.id}" data-status="${active ? "DISABLED" : "ACTIVE"}">${icon(active ? "lock" : "unlock", 12)} ${active ? "Отключить" : "Включить"}</button></div></article>`;
 }
 
 function renderExpenses() {
@@ -721,6 +772,31 @@ async function showStockMovements(id) {
   }
 }
 
+function showRejectRegistrationForm(id) {
+  showModal(`
+    <form id="reject-registration-form" data-id="${id}">
+      <div class="modal-head"><div><h2>Отклонить заявку</h2><p>Причина уйдёт пользователю в Telegram и останется в истории заявки.</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
+      <div class="modal-body form-grid"><label>Причина отклонения<textarea class="input" name="adminComment" maxlength="500" required placeholder="Например: данные не подтверждены"></textarea></label></div>
+      <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Отмена</button><button class="btn btn-danger" type="submit">${icon("x", 14)} Отклонить</button></div>
+    </form>
+  `, "sm");
+}
+
+function showWorkerRoleForm(worker) {
+  if (!worker) return;
+  showModal(`
+    <form id="worker-role-form" data-id="${worker.id}">
+      <div class="modal-head"><div><h2>Смена роли</h2><p>${escapeHtml(worker.fullName)} · сейчас ${escapeHtml(worker.role)}</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
+      <div class="modal-body form-grid"><label>Новая роль<select class="input" name="role" required><option value="TRADER" ${worker.role === "TRADER" ? "selected" : ""}>TRADER</option><option value="ADMIN" ${worker.role === "ADMIN" ? "selected" : ""}>ADMIN</option></select></label><p class="form-hint">Backend запрещает менять собственную роль и понижать последнего активного ADMIN.</p></div>
+      <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Отмена</button><button class="btn btn-primary" type="submit">${icon("check", 14)} Сохранить</button></div>
+    </form>
+  `, "sm");
+}
+
+function activeStatusReason(nextStatus) {
+  return nextStatus === "DISABLED" ? "Отключено ADMIN из web-интерфейса" : "Включено ADMIN из web-интерфейса";
+}
+
 function showExpenseForm() {
   showModal(`
     <form id="expense-form">
@@ -798,6 +874,13 @@ document.addEventListener("click", (event) => {
     return;
   }
 
+  const registrationFilterButton = event.target.closest("[data-registration-filter]");
+  if (registrationFilterButton) {
+    state.registrationFilter = registrationFilterButton.dataset.registrationFilter;
+    run(() => loadAdminData(false), "Заявки обновлены");
+    return;
+  }
+
   const viewButton = event.target.closest("[data-view]");
   if (viewButton) {
     state.inventoryView = viewButton.dataset.view;
@@ -862,8 +945,9 @@ document.addEventListener("click", (event) => {
     case "restore-product": run(async () => { await apiClient.patch(`/perfumes/${id}/restore`); closeModal(); await loadWorkspace(); showToast("Парфюм восстановлен"); }); break;
     case "add-expense": showExpenseForm(); break;
     case "approve-user": run(async () => { await apiClient.post(`/admin/registrations/${id}/approve`, { adminComment: "Подтверждено из web-админки" }); await loadAdminData(false); showToast("Пользователь подтверждён", "Ссылка на пароль отправлена через Telegram"); }); break;
-    case "reject-user": run(async () => { await apiClient.post(`/admin/registrations/${id}/reject`, { adminComment: "Отклонено из web-админки" }); await loadAdminData(false); showToast("Заявка отклонена", "Пользователь получит уведомление в Telegram"); }); break;
-    case "toggle-worker": run(async () => { await apiClient.patch(`/admin/workers/${id}/status`, { status: actionEl.dataset.status, reason: "Изменено ADMIN из web-интерфейса" }); await loadAdminData(false); showToast("Статус сотрудника обновлён"); }); break;
+    case "reject-user": showRejectRegistrationForm(id); break;
+    case "change-worker-role": showWorkerRoleForm(state.workers.find((worker) => worker.id === id)); break;
+    case "toggle-worker": run(async () => { await apiClient.patch(`/admin/workers/${id}/status`, { status: actionEl.dataset.status, reason: activeStatusReason(actionEl.dataset.status) }); await loadAdminData(false); showToast("Статус сотрудника обновлён"); }); break;
     case "logout": logout(); break;
     case "close-modal": closeModal(); break;
   }
@@ -918,6 +1002,24 @@ document.addEventListener("submit", (event) => {
       window.history.replaceState({}, "", "/");
       showToast("Пароль сохранён", "Теперь можно войти в web-приложение");
       render();
+    });
+  }
+
+  if (form.id === "reject-registration-form") {
+    run(async () => {
+      await apiClient.post(`/admin/registrations/${form.dataset.id}/reject`, { adminComment: data.get("adminComment") });
+      closeModal();
+      await loadAdminData(false);
+      showToast("Заявка отклонена", "Пользователь получит причину в Telegram");
+    });
+  }
+
+  if (form.id === "worker-role-form") {
+    run(async () => {
+      await apiClient.patch(`/admin/workers/${form.dataset.id}/role`, { role: data.get("role") });
+      closeModal();
+      await loadAdminData(false);
+      showToast("Роль сотрудника обновлена");
     });
   }
 

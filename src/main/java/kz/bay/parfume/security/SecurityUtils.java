@@ -24,9 +24,12 @@ public final class SecurityUtils {
         return currentUser().map(AuthenticatedUser::id).orElse(fallbackUserId);
     }
 
-    public static Long requireCurrentUserId() {
+    public static AuthenticatedUser requireCurrentUser() {
         return currentUser()
-                .map(AuthenticatedUser::id)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Требуется авторизация"));
+    }
+
+    public static Long requireCurrentUserId() {
+        return requireCurrentUser().id();
     }
 }

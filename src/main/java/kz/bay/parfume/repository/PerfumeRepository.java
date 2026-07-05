@@ -20,6 +20,9 @@ public interface PerfumeRepository extends JpaRepository<Perfume, Long> {
 
     List<Perfume> findAllByOrderByBrandAscNameAsc();
 
+    @Query("select p from Perfume p where p.status = kz.bay.parfume.enums.PerfumeStatus.ACTIVE and p.stockQuantity <= p.minStockQuantity order by p.stockQuantity asc, p.brand asc, p.name asc")
+    List<Perfume> findLowStockActivePerfumes();
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Perfume p where p.id = :id")
     Optional<Perfume> findByIdForUpdate(@Param("id") Long id);

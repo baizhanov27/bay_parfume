@@ -1,5 +1,6 @@
 package kz.bay.parfume.service;
 
+import kz.bay.parfume.dto.perfume.PerfumeResponse;
 import kz.bay.parfume.dto.report.CashShiftReportResponse;
 import kz.bay.parfume.dto.report.DailyReportResponse;
 import kz.bay.parfume.entity.cash.CashShift;
@@ -10,6 +11,7 @@ import kz.bay.parfume.enums.PaymentMethod;
 import kz.bay.parfume.exception.ApiException;
 import kz.bay.parfume.repository.CashShiftRepository;
 import kz.bay.parfume.repository.ExpenseRepository;
+import kz.bay.parfume.repository.PerfumeRepository;
 import kz.bay.parfume.repository.SaleItemRepository;
 import kz.bay.parfume.repository.SaleRepository;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +34,7 @@ public class ReportService {
     private final SaleItemRepository saleItemRepository;
     private final ExpenseRepository expenseRepository;
     private final CashShiftRepository cashShiftRepository;
+    private final PerfumeRepository perfumeRepository;
 
     @Value("${app.business-time-zone:Asia/Bishkek}")
     private String businessTimeZone;
@@ -83,7 +86,10 @@ public class ReportService {
         List<Sale> sales = saleRepository.findAllByShiftId(shiftId);
         List<Long> saleIds = sales.stream().map(Sale::getId).toList();
         List<SaleItem> items = saleIds.isEmpty() ? List.of() : saleItemRepository.findAllBySaleIdIn(saleIds);
-        List<Expense> expenses = expenseRepository.findAllByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
+        List<Expense> expenses = expenseRepository.findAllByCashShiftIdOrderByCreatedAtDesc(shiftId);
+        if (expenses.isEmpty()) {
+            expenses = expenseRepository.findAllByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
+        }
 
         BigDecimal revenue = sales.stream()
                 .map(Sale::getTotalAmount)
@@ -125,6 +131,24 @@ public class ReportService {
                 shift.getClosingCash(),
                 difference
         );
+    }
+
+    @Transactional(readOnly = true)
+    public List<PerfumeResponse> getLowStockReport() {
+        return perfumeRepository.findLowStockActivePerfumes().stream()
+                .map(perfume -> new PerfumeResponse(
+                        perfume.getId(),
+                        perfume.getBrand(),
+                        perfume.getName(),
+                        perfume.getVolumeMl(),
+                        perfume.getSku(),
+                        perfume.getPurchasePrice(),
+                        perfume.getSalePrice(),
+                        perfume.getStockQuantity(),
+                        perfume.getMinStockQuantity(),
+                        perfume.getStatus()
+                ))
+                .toList();
     }
 
 }

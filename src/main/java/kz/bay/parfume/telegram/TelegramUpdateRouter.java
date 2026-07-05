@@ -40,15 +40,15 @@ public class TelegramUpdateRouter {
                 : String.valueOf(update.message().from().id());
         String text = normalize(update.message().text());
         if (text.isBlank()) {
-            telegramBotService.notifyUser(chatId, "Отправьте текстовое сообщение. Telegram снова изобрёл неоднозначность, но мы держимся.");
+            telegramBotService.notifyUser(chatId, "Отправьте текстовое сообщение.");
             return;
         }
 
         if ("/start".equalsIgnoreCase(text)) {
-            telegramBotService.notifyUser(chatId, "BAY Parfume Bot. Для регистрации отправьте /register. Для отмены — /cancel.");
+            telegramBotService.sendRegistrationPrompt(chatId);
             return;
         }
-        if ("/register".equalsIgnoreCase(text)) {
+        if ("/register".equalsIgnoreCase(text) || "регистрация".equalsIgnoreCase(text)) {
             startRegistration(chatId, telegramUserId);
             return;
         }
@@ -128,7 +128,7 @@ public class TelegramUpdateRouter {
         try {
             role = Role.valueOf(text.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException ex) {
-            telegramBotService.notifyUser(session.getChatId(), "Роль должна быть ADMIN или TRADER. Да, строго так, без творческого самовыражения.");
+            telegramBotService.notifyUser(session.getChatId(), "Роль должна быть ADMIN или TRADER.");
             return;
         }
 

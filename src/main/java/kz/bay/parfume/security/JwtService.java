@@ -46,6 +46,10 @@ public class JwtService {
         return ttlMinutes;
     }
 
+    public Long getTtlSeconds() {
+        return ttlMinutes * 60;
+    }
+
     private SecretKey signingKey() {
         byte[] key = secret.getBytes(StandardCharsets.UTF_8);
         if (key.length < 32) {

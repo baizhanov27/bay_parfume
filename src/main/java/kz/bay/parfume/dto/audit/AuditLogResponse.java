@@ -9,6 +9,8 @@ public record AuditLogResponse(
         String entityType,
         Long entityId,
         String details,
+        String ipAddress,
+        String userAgent,
         OffsetDateTime createdAt
 ) {
 }
