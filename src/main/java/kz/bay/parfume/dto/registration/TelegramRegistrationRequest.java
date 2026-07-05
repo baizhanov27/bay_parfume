@@ -11,6 +11,7 @@ public record TelegramRegistrationRequest(
         @NotBlank @Size(max = 40) String phone,
         @Email @NotBlank @Size(max = 180) String email,
         @NotNull Role requestedRole,
-        @NotBlank @Size(max = 80) String telegramChatId
+        @NotBlank @Size(max = 80) String telegramChatId,
+        @Size(max = 80) String telegramUserId
 ) {
 }

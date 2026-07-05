@@ -3,10 +3,12 @@
 *.iml
 
 .env
- .env
 .env.local
 .env.*.local
 .env.server
+.env.*
+!.env.example
+!.env.server.example
 
 target
 build

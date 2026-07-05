@@ -4,12 +4,15 @@ import jakarta.validation.Valid;
 import kz.bay.parfume.dto.auth.AuthResponse;
 import kz.bay.parfume.dto.auth.LoginRequest;
 import kz.bay.parfume.dto.auth.PasswordSetupRequest;
+import kz.bay.parfume.dto.auth.PasswordSetupTokenCheckResponse;
 import kz.bay.parfume.dto.common.ApiResponse;
 import kz.bay.parfume.service.AuthService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -22,6 +25,11 @@ public class AuthController {
     @PostMapping("/login")
     public ApiResponse<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
         return ApiResponse.ok(authService.login(request));
+    }
+
+    @GetMapping("/password/setup/verify")
+    public ApiResponse<PasswordSetupTokenCheckResponse> verifyPasswordSetupToken(@RequestParam String token) {
+        return ApiResponse.ok(authService.checkPasswordSetupToken(token));
     }
 
     @PostMapping("/password/setup")

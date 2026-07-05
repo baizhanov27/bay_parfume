@@ -11,6 +11,8 @@ import kz.bay.parfume.enums.Role;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.OffsetDateTime;
+
 @Getter
 @Setter
 @Entity
@@ -36,5 +38,11 @@ public class RegistrationRequest extends BaseAuditableEntity {
     @Column(nullable = false)
     private String telegramChatId;
 
+    private String telegramUserId;
+
     private String adminComment;
+
+    private OffsetDateTime processedAt;
+
+    private Long processedByUserId;
 }

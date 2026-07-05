@@ -264,3 +264,38 @@ databaseChangeLog:
             indexName: idx_telegram_registration_sessions_chat_id
             columns:
               - column: { name: chat_id }
+  - changeSet:
+      id: 005-mvp-hardening-registration-and-access
+      author: codex
+      changes:
+        - addColumn:
+            tableName: registration_requests
+            columns:
+              - column: { name: telegram_user_id, type: VARCHAR(80) }
+              - column: { name: processed_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: processed_by_user_id, type: BIGINT }
+        - addColumn:
+            tableName: telegram_registration_sessions
+            columns:
+              - column: { name: telegram_user_id, type: VARCHAR(80) }
+        - addForeignKeyConstraint:
+            baseTableName: registration_requests
+            baseColumnNames: processed_by_user_id
+            referencedTableName: users
+            referencedColumnNames: id
+            constraintName: fk_registration_requests_processed_by_user
+        - sql:
+            dbms: postgresql
+            sql: |
+              CREATE UNIQUE INDEX IF NOT EXISTS uk_registration_pending_email_lower ON registration_requests (lower(email)) WHERE status = 'PENDING';
+              CREATE UNIQUE INDEX IF NOT EXISTS uk_users_telegram_chat_id_not_null ON users (telegram_chat_id) WHERE telegram_chat_id IS NOT NULL;
+              CREATE INDEX IF NOT EXISTS idx_registration_requests_status_created_at ON registration_requests (status, created_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_cash_shifts_status_opened_at ON cash_shifts (status, opened_at DESC);
+              ALTER TABLE users ADD CONSTRAINT chk_users_role_valid CHECK (role IN ('ADMIN', 'TRADER'));
+              ALTER TABLE users ADD CONSTRAINT chk_users_status_valid CHECK (status IN ('ACTIVE', 'DISABLED', 'PENDING_PASSWORD'));
+              ALTER TABLE registration_requests ADD CONSTRAINT chk_registration_requests_status_valid CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED'));
+              ALTER TABLE registration_requests ADD CONSTRAINT chk_registration_requests_role_valid CHECK (requested_role IN ('ADMIN', 'TRADER'));
+              ALTER TABLE cash_shifts ADD CONSTRAINT chk_cash_shifts_status_valid CHECK (status IN ('OPEN', 'CLOSED'));
+              ALTER TABLE cash_shifts ADD CONSTRAINT chk_cash_shifts_closed_fields CHECK ((status = 'OPEN' AND closed_at IS NULL AND closing_cash IS NULL) OR (status = 'CLOSED' AND closed_at IS NOT NULL AND closing_cash IS NOT NULL));
+              ALTER TABLE sales ADD CONSTRAINT chk_sales_payment_method_valid CHECK (payment_method IN ('CASH', 'CARD', 'TRANSFER', 'MIXED'));
+              ALTER TABLE perfumes ADD CONSTRAINT chk_perfumes_status_valid CHECK (status IN ('ACTIVE', 'ARCHIVED'));

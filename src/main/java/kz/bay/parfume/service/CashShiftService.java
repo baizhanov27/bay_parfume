@@ -3,6 +3,7 @@ package kz.bay.parfume.service;
 import kz.bay.parfume.dto.cash.CashShiftResponse;
 import kz.bay.parfume.dto.cash.CloseShiftRequest;
 import kz.bay.parfume.dto.cash.OpenShiftRequest;
+import kz.bay.parfume.dto.report.CashShiftReportResponse;
 import kz.bay.parfume.entity.cash.CashShift;
 import kz.bay.parfume.enums.CashShiftStatus;
 import kz.bay.parfume.exception.ApiException;
@@ -24,6 +25,7 @@ public class CashShiftService {
     private final CashShiftRepository cashShiftRepository;
     private final TelegramBotService telegramBotService;
     private final AuditLogService auditLogService;
+    private final ReportService reportService;
 
     @Transactional(readOnly = true)
     public CashShiftResponse getCurrentShift() {
@@ -71,8 +73,12 @@ public class CashShiftService {
         shift.setStatus(CashShiftStatus.CLOSED);
         CashShift saved = cashShiftRepository.save(shift);
 
-        auditLogService.log(actorId, "CASH_SHIFT_CLOSED", "CASH_SHIFT", saved.getId(), "closingCash=" + saved.getClosingCash() + "; comment=" + request.comment());
-        telegramBotService.notifyAdmins("Касса закрыта. Смена №" + saved.getId() + ", итоговая сумма: " + saved.getClosingCash());
+        CashShiftReportResponse report = reportService.getCashShiftReport(saved.getId());
+        auditLogService.log(actorId, "CASH_SHIFT_CLOSED", "CASH_SHIFT", saved.getId(), "closingCash=" + saved.getClosingCash() + "; expectedCash=" + report.expectedCash() + "; difference=" + report.difference() + "; comment=" + request.comment());
+        telegramBotService.notifyAdmins("Касса закрыта. Смена №" + saved.getId()
+                + ", факт: " + saved.getClosingCash()
+                + ", ожидаемая касса: " + report.expectedCash()
+                + ", расхождение: " + report.difference());
         return toResponse(saved);
     }
 

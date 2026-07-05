@@ -35,6 +35,9 @@ public class TelegramUpdateRouter {
             return;
         }
         String chatId = String.valueOf(update.message().chat().id());
+        String telegramUserId = update.message().from() == null || update.message().from().id() == null
+                ? null
+                : String.valueOf(update.message().from().id());
         String text = normalize(update.message().text());
         if (text.isBlank()) {
             telegramBotService.notifyUser(chatId, "Отправьте текстовое сообщение. Telegram снова изобрёл неоднозначность, но мы держимся.");
@@ -46,7 +49,7 @@ public class TelegramUpdateRouter {
             return;
         }
         if ("/register".equalsIgnoreCase(text)) {
-            startRegistration(chatId);
+            startRegistration(chatId, telegramUserId);
             return;
         }
         if ("/cancel".equalsIgnoreCase(text)) {
@@ -64,9 +67,10 @@ public class TelegramUpdateRouter {
         continueRegistration(session, text);
     }
 
-    private void startRegistration(String chatId) {
+    private void startRegistration(String chatId, String telegramUserId) {
         TelegramRegistrationSession session = sessionRepository.findByChatId(chatId).orElseGet(TelegramRegistrationSession::new);
         session.setChatId(chatId);
+        session.setTelegramUserId(telegramUserId);
         session.setStep(STEP_FULL_NAME);
         session.setFullName(null);
         session.setPhone(null);
@@ -82,7 +86,7 @@ public class TelegramUpdateRouter {
             case STEP_PHONE -> handlePhone(session, text);
             case STEP_EMAIL -> handleEmail(session, text);
             case STEP_ROLE -> finishRegistration(session, text);
-            default -> startRegistration(session.getChatId());
+            default -> startRegistration(session.getChatId(), session.getTelegramUserId());
         }
     }
 
@@ -142,7 +146,8 @@ public class TelegramUpdateRouter {
                     session.getPhone(),
                     session.getEmail(),
                     role,
-                    session.getChatId()
+                    session.getChatId(),
+                    session.getTelegramUserId()
             ));
             sessionRepository.delete(session);
             telegramBotService.notifyUser(session.getChatId(), "Заявка отправлена ADMIN на проверку. После подтверждения придёт ссылка для создания пароля.");

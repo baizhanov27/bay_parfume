@@ -40,10 +40,10 @@ public class TelegramController {
 
     @PostMapping("/webhook")
     public ApiResponse<Void> webhook(
-            @RequestHeader(value = WEBHOOK_SECRET_HEADER, required = false) String registrationSecret,
+            @RequestHeader(value = WEBHOOK_SECRET_HEADER, required = false) String webhookSecret,
             @RequestBody TelegramUpdate update
     ) {
-        validateRegistrationSecret(registrationSecret);
+        validateWebhookSecret(webhookSecret);
         telegramUpdateRouter.handle(update);
         return ApiResponse.ok("Telegram update обработан", null);
     }
@@ -54,6 +54,15 @@ public class TelegramController {
         }
         if (!telegramProperties.registrationSecret().equals(registrationSecret)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Некорректный Telegram registration secret");
+        }
+    }
+
+    private void validateWebhookSecret(String webhookSecret) {
+        if (!telegramProperties.webhookSecretEnabled()) {
+            return;
+        }
+        if (!telegramProperties.webhookSecret().equals(webhookSecret)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Некорректный Telegram webhook secret");
         }
     }
 }

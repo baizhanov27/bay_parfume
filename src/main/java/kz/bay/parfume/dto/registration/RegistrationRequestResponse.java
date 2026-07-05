@@ -13,6 +13,10 @@ public record RegistrationRequestResponse(
         Role requestedRole,
         RegistrationStatus status,
         String telegramChatId,
-        OffsetDateTime createdAt
+        String telegramUserId,
+        String adminComment,
+        OffsetDateTime createdAt,
+        OffsetDateTime processedAt,
+        Long processedByUserId
 ) {
 }

@@ -7,9 +7,15 @@ public record TelegramProperties(
         String botToken,
         String adminChatIds,
         String registrationSecret,
-        boolean registrationSecretRequired
+        boolean registrationSecretRequired,
+        String webhookSecret,
+        boolean webhookSecretRequired
 ) {
     public boolean registrationSecretEnabled() {
         return registrationSecret != null && !registrationSecret.isBlank();
+    }
+
+    public boolean webhookSecretEnabled() {
+        return webhookSecret != null && !webhookSecret.isBlank();
     }
 }

@@ -569,7 +569,7 @@ function renderReports() {
 }
 
 function renderSalesTable() {
-  return `<div class="table-scroll"><table><thead><tr><th>ID</th><th>Смена</th><th>Метод</th><th>Сумма</th><th>Дата</th></tr></thead><tbody>${state.sales.map((s) => `<tr><td>#${s.id}</td><td>#${s.shiftId}</td><td>${s.paymentMethod}</td><td>${money(s.totalAmount)}</td><td>${formatDateTime(s.createdAt)}</td></tr>`).join("") || `<tr><td colspan="5">Продаж пока нет</td></tr>`}</tbody></table></div>`;
+  return `<div class="table-scroll"><table><thead><tr><th>ID</th><th>Смена</th><th>Метод</th><th>Сумма</th><th>Позиций</th><th>Дата</th><th></th></tr></thead><tbody>${state.sales.map((s) => `<tr><td>#${s.id}</td><td>#${s.shiftId}</td><td>${s.paymentMethod}</td><td>${money(s.totalAmount)}</td><td>${s.items?.length ?? "—"}</td><td>${formatDateTime(s.createdAt)}</td><td><button class="btn btn-secondary btn-sm" data-action="sale-detail" data-id="${s.id}">${icon("eye", 12)} Детали</button></td></tr>`).join("") || `<tr><td colspan="7">Продаж пока нет</td></tr>`}</tbody></table></div>`;
 }
 
 function renderWorkers() {
@@ -619,6 +619,41 @@ function showModal(content, size = "") {
 
 function closeModal() {
   document.getElementById("modal-root").innerHTML = "";
+}
+
+
+async function showSaleDetail(id) {
+  showModal(`
+    <div class="modal-head"><div><h2>Детали продажи</h2><p>Загружаю чек #${id} из backend API.</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
+    <div class="modal-body"><div class="feedback feedback-info">${icon("clock", 16)} Загрузка продажи…</div></div>
+  `, "lg");
+
+  try {
+    const sale = await apiClient.get(`/sales/${id}`);
+    const rows = (sale.items || []).map((item) => `
+      <tr>
+        <td><strong>${escapeHtml(item.name || "Парфюм")}</strong><br><span>${escapeHtml(item.brand || "—")} · ${escapeHtml(item.sku || "SKU не найден")}</span></td>
+        <td>${item.quantity}</td>
+        <td>${money(item.unitPrice)}</td>
+        <td>${money(item.lineTotal)}</td>
+      </tr>`).join("");
+
+    showModal(`
+      <div class="modal-head"><div><h2>Продажа #${sale.id}</h2><p>Смена #${sale.shiftId} · ${sale.paymentMethod} · ${formatDateTime(sale.createdAt)}</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
+      <div class="modal-body">
+        <div class="dashboard-grid compact-grid">
+          ${metricCard("Итого", money(sale.totalAmount), "сумма продажи", "cash")}
+          ${metricCard("Позиций", sale.items?.length || 0, "строк в чеке", "receipt")}
+          ${metricCard("Продавец", `#${sale.traderId}`, "user id", "user")}
+        </div>
+        <div class="table-scroll sale-detail-table"><table><thead><tr><th>Парфюм</th><th>Кол-во</th><th>Цена</th><th>Сумма</th></tr></thead><tbody>${rows || `<tr><td colspan="4">Позиции продажи не найдены</td></tr>`}</tbody></table></div>
+      </div>
+      <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Закрыть</button></div>
+    `, "lg");
+  } catch (error) {
+    showToast("Не удалось загрузить продажу", error.message || "Backend API вернул ошибку");
+    closeModal();
+  }
 }
 
 function showProductDetail(id) {
@@ -817,6 +852,7 @@ document.addEventListener("click", (event) => {
       showToast("Продажа проведена", `${money(response.totalAmount)} · остатки обновлены в БД`);
     }); break;
     case "toggle-shift": showShiftModal(); break;
+    case "sale-detail": showSaleDetail(id); break;
     case "product-detail": showProductDetail(id); break;
     case "add-product": showProductForm(); break;
     case "edit-product": showProductForm(state.perfumes.find((p) => p.id === id)); break;

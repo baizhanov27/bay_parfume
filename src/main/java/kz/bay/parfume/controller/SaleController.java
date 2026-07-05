@@ -7,6 +7,7 @@ import kz.bay.parfume.dto.sale.SaleResponse;
 import kz.bay.parfume.service.SaleService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -24,6 +25,11 @@ public class SaleController {
     @GetMapping
     public ApiResponse<List<SaleResponse>> findAll() {
         return ApiResponse.ok(saleService.findAll());
+    }
+
+    @GetMapping("/{id}")
+    public ApiResponse<SaleResponse> findById(@PathVariable Long id) {
+        return ApiResponse.ok(saleService.findById(id));
     }
 
     @PostMapping

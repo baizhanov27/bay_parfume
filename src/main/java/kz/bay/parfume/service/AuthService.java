@@ -3,6 +3,7 @@ package kz.bay.parfume.service;
 import kz.bay.parfume.dto.auth.AuthResponse;
 import kz.bay.parfume.dto.auth.LoginRequest;
 import kz.bay.parfume.dto.auth.PasswordSetupRequest;
+import kz.bay.parfume.dto.auth.PasswordSetupTokenCheckResponse;
 import kz.bay.parfume.entity.auth.PasswordSetupToken;
 import kz.bay.parfume.entity.auth.User;
 import kz.bay.parfume.enums.UserStatus;
@@ -57,6 +58,16 @@ public class AuthService {
                 user.getRole().name(),
                 user.getFullName()
         );
+    }
+
+    @Transactional(readOnly = true)
+    public PasswordSetupTokenCheckResponse checkPasswordSetupToken(String rawToken) {
+        PasswordSetupToken token = passwordSetupTokenRepository.findByTokenHashAndUsedAtIsNull(hashToken(rawToken))
+                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Ссылка для создания пароля недействительна"));
+        if (token.getExpiresAt().isBefore(OffsetDateTime.now())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Срок действия ссылки истёк");
+        }
+        return new PasswordSetupTokenCheckResponse(true, token.getExpiresAt());
     }
 
     @Transactional

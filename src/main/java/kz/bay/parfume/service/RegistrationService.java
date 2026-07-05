@@ -53,6 +53,7 @@ public class RegistrationService {
         registration.setRequestedRole(request.requestedRole());
         registration.setStatus(RegistrationStatus.PENDING);
         registration.setTelegramChatId(request.telegramChatId());
+        registration.setTelegramUserId(request.telegramUserId());
         RegistrationRequest saved = registrationRequestRepository.save(registration);
 
         telegramBotService.notifyAdmins("Новая заявка на регистрацию: " + saved.getFullName() + " (" + saved.getRequestedRole() + ")");
@@ -88,8 +89,11 @@ public class RegistrationService {
         user.setTelegramChatId(registration.getTelegramChatId());
         User savedUser = userRepository.save(user);
 
+        Long actorId = SecurityUtils.currentUserIdOr(null);
         registration.setStatus(RegistrationStatus.APPROVED);
         registration.setAdminComment(request.adminComment());
+        registration.setProcessedAt(OffsetDateTime.now());
+        registration.setProcessedByUserId(actorId);
         registrationRequestRepository.save(registration);
 
         String rawToken = UUID.randomUUID().toString() + UUID.randomUUID();
@@ -102,7 +106,7 @@ public class RegistrationService {
 
         String passwordLink = frontendOrigin + "/password/setup?token=" + rawToken;
         telegramBotService.notifyUser(registration.getTelegramChatId(), "Регистрация подтверждена. Создайте пароль: " + passwordLink);
-        auditLogService.log(SecurityUtils.currentUserIdOr(null), "REGISTRATION_APPROVED", "REGISTRATION_REQUEST", registration.getId(), "createdUserId=" + savedUser.getId());
+        auditLogService.log(actorId, "REGISTRATION_APPROVED", "REGISTRATION_REQUEST", registration.getId(), "createdUserId=" + savedUser.getId());
     }
 
     @Transactional
@@ -112,12 +116,15 @@ public class RegistrationService {
         if (registration.getStatus() != RegistrationStatus.PENDING) {
             throw new ApiException(HttpStatus.CONFLICT, "Заявка уже обработана");
         }
+        Long actorId = SecurityUtils.currentUserIdOr(null);
         registration.setStatus(RegistrationStatus.REJECTED);
         registration.setAdminComment(request.adminComment());
+        registration.setProcessedAt(OffsetDateTime.now());
+        registration.setProcessedByUserId(actorId);
         registrationRequestRepository.save(registration);
 
         telegramBotService.notifyUser(registration.getTelegramChatId(), "Регистрация отклонена." + (request.adminComment() == null ? "" : " Причина: " + request.adminComment()));
-        auditLogService.log(SecurityUtils.currentUserIdOr(null), "REGISTRATION_REJECTED", "REGISTRATION_REQUEST", registration.getId(), request.adminComment());
+        auditLogService.log(actorId, "REGISTRATION_REJECTED", "REGISTRATION_REQUEST", registration.getId(), request.adminComment());
     }
 
     private RegistrationRequestResponse toResponse(RegistrationRequest request) {
@@ -129,7 +136,11 @@ public class RegistrationService {
                 request.getRequestedRole(),
                 request.getStatus(),
                 request.getTelegramChatId(),
-                request.getCreatedAt()
+                request.getTelegramUserId(),
+                request.getAdminComment(),
+                request.getCreatedAt(),
+                request.getProcessedAt(),
+                request.getProcessedByUserId()
         );
     }
 }

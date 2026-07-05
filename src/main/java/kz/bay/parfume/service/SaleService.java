@@ -1,5 +1,6 @@
 package kz.bay.parfume.service;
 
+import kz.bay.parfume.dto.sale.SaleItemResponse;
 import kz.bay.parfume.dto.sale.SaleRequest;
 import kz.bay.parfume.dto.sale.SaleResponse;
 import kz.bay.parfume.entity.cash.CashShift;
@@ -22,7 +23,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -43,8 +48,16 @@ public class SaleService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public SaleResponse findById(Long id) {
+        Sale sale = saleRepository.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Продажа не найдена"));
+        return toResponse(sale);
+    }
+
     @Transactional
     public SaleResponse create(SaleRequest request) {
+        validateUniquePerfumes(request);
         CashShift shift = cashShiftRepository.findById(request.shiftId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Кассовая смена не найдена"));
         if (shift.getStatus() != CashShiftStatus.OPEN) {
@@ -102,14 +115,47 @@ public class SaleService {
         return toResponse(completedSale);
     }
 
+    private void validateUniquePerfumes(SaleRequest request) {
+        HashSet<Long> perfumeIds = new HashSet<>();
+        for (var item : request.items()) {
+            if (!perfumeIds.add(item.perfumeId())) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Один и тот же парфюм нельзя передавать в продаже несколькими строками");
+            }
+        }
+    }
+
     private SaleResponse toResponse(Sale sale) {
+        List<SaleItem> items = saleItemRepository.findAllBySaleId(sale.getId());
+        Map<Long, Perfume> perfumesById = perfumeRepository.findAllById(
+                        items.stream().map(SaleItem::getPerfumeId).toList()
+                ).stream()
+                .collect(Collectors.toMap(Perfume::getId, Function.identity()));
+
         return new SaleResponse(
                 sale.getId(),
                 sale.getShiftId(),
                 sale.getTraderId(),
                 sale.getPaymentMethod(),
                 sale.getTotalAmount(),
-                sale.getCreatedAt()
+                sale.getCreatedAt(),
+                items.stream()
+                        .map(item -> toItemResponse(item, perfumesById.get(item.getPerfumeId())))
+                        .toList()
+        );
+    }
+
+    private SaleItemResponse toItemResponse(SaleItem item, Perfume perfume) {
+        BigDecimal lineTotal = item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity()));
+        return new SaleItemResponse(
+                item.getId(),
+                item.getPerfumeId(),
+                perfume == null ? null : perfume.getBrand(),
+                perfume == null ? null : perfume.getName(),
+                perfume == null ? null : perfume.getSku(),
+                item.getQuantity(),
+                item.getUnitPrice(),
+                item.getPurchasePriceAtSale(),
+                MoneyUtils.tenge(lineTotal)
         );
     }
 }
