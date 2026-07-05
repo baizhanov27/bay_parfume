@@ -6,7 +6,6 @@ import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 
 public record OpenShiftRequest(
-        Long openedByUserId,
         @NotNull @DecimalMin("0.00") BigDecimal openingCash
 ) {
 }

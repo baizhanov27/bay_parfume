@@ -7,7 +7,9 @@ public record DailyReportResponse(
         LocalDate date,
         Long salesCount,
         BigDecimal revenue,
+        BigDecimal costOfGoods,
         BigDecimal expenses,
+        BigDecimal grossProfit,
         BigDecimal profit,
         Integer soldItems
 ) {

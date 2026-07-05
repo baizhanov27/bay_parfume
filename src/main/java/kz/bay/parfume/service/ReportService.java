@@ -42,6 +42,10 @@ public class ReportService {
         BigDecimal expenseTotal = expenses.stream()
                 .map(Expense::getAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal costOfGoods = items.stream()
+                .map(item -> item.getPurchasePriceAtSale().multiply(BigDecimal.valueOf(item.getQuantity())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal grossProfit = revenue.subtract(costOfGoods);
         int soldItems = items.stream()
                 .mapToInt(SaleItem::getQuantity)
                 .sum();
@@ -50,8 +54,10 @@ public class ReportService {
                 date,
                 (long) sales.size(),
                 revenue,
+                costOfGoods,
                 expenseTotal,
-                revenue.subtract(expenseTotal),
+                grossProfit,
+                grossProfit.subtract(expenseTotal),
                 soldItems
         );
     }

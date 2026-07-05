@@ -41,7 +41,7 @@ public class CashShiftService {
             throw new ApiException(HttpStatus.CONFLICT, "Уже есть открытая кассовая смена");
         }
 
-        Long actorId = SecurityUtils.currentUserIdOr(request.openedByUserId());
+        Long actorId = SecurityUtils.requireCurrentUserId();
         CashShift shift = new CashShift();
         shift.setOpenedByUserId(actorId);
         shift.setStatus(CashShiftStatus.OPEN);
@@ -64,7 +64,7 @@ public class CashShiftService {
             throw new ApiException(HttpStatus.CONFLICT, "Кассовая смена уже закрыта");
         }
 
-        Long actorId = SecurityUtils.currentUserIdOr(request.closedByUserId());
+        Long actorId = SecurityUtils.requireCurrentUserId();
         shift.setClosedByUserId(actorId);
         shift.setClosingCash(MoneyUtils.tenge(request.closingCash()));
         shift.setClosedAt(OffsetDateTime.now());

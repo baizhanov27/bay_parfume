@@ -1,3 +1,5 @@
+import { apiClient, authStorage } from '../api/apiClient.js';
+
 const iconPaths = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   cash: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M7 10h6M7 14h3M17 10v5"/>',
@@ -46,40 +48,38 @@ function icon(name, size = 18) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[name] || ""}</svg>`;
 }
 
-const products = [
-  { id: 1, brand: "Maison Francis Kurkdjian", name: "Baccarat Rouge 540", volume: "70 мл", price: 148000, cost: 102000, stock: 8, sku: "MFK-BR540-70", bg: "#ead9d7", bottle: "#a9494e", cap: "#a5a09c", category: "Унисекс", notes: "Шафран, жасмин, амбра, белый кедр" },
-  { id: 2, brand: "Tom Ford", name: "Lost Cherry", volume: "50 мл", price: 119000, cost: 82500, stock: 3, sku: "TF-LC-50", bg: "#ecd6d4", bottle: "#8e1e27", cap: "#5b171e", category: "Женский", notes: "Вишня, горький миндаль, роза, бобы тонка" },
-  { id: 3, brand: "Creed", name: "Aventus", volume: "100 мл", price: 156000, cost: 110000, stock: 12, sku: "CR-AV-100", bg: "#dfe4e4", bottle: "#363c40", cap: "#272a2c", category: "Мужской", notes: "Ананас, бергамот, берёза, мускус" },
-  { id: 4, brand: "Byredo", name: "Bal d'Afrique", volume: "100 мл", price: 107000, cost: 76000, stock: 6, sku: "BY-BDA-100", bg: "#eee6d8", bottle: "#e4d6b6", cap: "#242321", category: "Унисекс", notes: "Бергамот, нероли, фиалка, ветивер" },
-  { id: 5, brand: "Le Labo", name: "Santal 33", volume: "100 мл", price: 132000, cost: 94000, stock: 2, sku: "LL-S33-100", bg: "#e9e3d7", bottle: "#d5c9aa", cap: "#302c28", category: "Унисекс", notes: "Сандал, кардамон, ирис, кожа" },
-  { id: 6, brand: "Diptyque", name: "Fleur de Peau", volume: "75 мл", price: 98000, cost: 68500, stock: 9, sku: "DP-FDP-75", bg: "#e4e2da", bottle: "#ccc5ad", cap: "#252525", category: "Унисекс", notes: "Мускус, ирис, амбретта, розовый перец" },
-  { id: 7, brand: "Kilian", name: "Angels' Share", volume: "50 мл", price: 141000, cost: 99000, stock: 4, sku: "KL-AS-50", bg: "#eadfcf", bottle: "#a96a37", cap: "#9a7b59", category: "Унисекс", notes: "Коньяк, корица, дуб, пралине" },
-  { id: 8, brand: "Amouage", name: "Guidance", volume: "100 мл", price: 164000, cost: 115000, stock: 7, sku: "AM-GD-100", bg: "#e5ddd7", bottle: "#af8d82", cap: "#bcb5ab", category: "Женский", notes: "Груша, шафран, роза, сандал" },
+
+const palette = [
+  ["#e5ddd5", "#b68b70", "#3c3430"],
+  ["#e8dadd", "#925361", "#514245"],
+  ["#dde7e1", "#73917e", "#343b36"],
+  ["#ead9d7", "#a9494e", "#a5a09c"],
+  ["#e9e3d7", "#d5c9aa", "#302c28"],
 ];
 
 const state = {
   page: "cash",
-  role: "ADMIN",
   sidebarOpen: false,
-  shiftOpen: true,
-  shiftOpenedAt: "09:04",
+  notificationsOpen: false,
+  loading: false,
+  bootstrapped: false,
+  error: "",
+  user: authStorage.getUser(),
+  token: authStorage.getToken(),
+  currentShift: null,
   cart: [],
-  payment: "card",
+  payment: "CARD",
   productQuery: "",
   inventoryQuery: "",
   inventoryFilter: "all",
   inventoryView: "grid",
-  notificationsOpen: false,
-  requests: [
-    { id: 1, initials: "ДС", name: "Данияр Сулейменов", contact: "+7 777 432 18 06 · TRADER", color: "#e7e0d2" },
-    { id: 2, initials: "АК", name: "Алина Ким", contact: "@alina.k · TRADER", color: "#dce8e3" },
-    { id: 3, initials: "МА", name: "Мадина Асанова", contact: "+7 701 845 20 11 · ADMIN", color: "#e8dadd" },
-  ],
-  expenses: [
-    { id: 1, category: "Аренда", comment: "Аренда бутика за июнь", amount: 420000, author: "Айгерим Н.", date: "25 июн, 10:20" },
-    { id: 2, category: "Упаковка", comment: "Фирменные пакеты, 200 шт.", amount: 86000, author: "Айгерим Н.", date: "24 июн, 16:45" },
-    { id: 3, category: "Доставка", comment: "Курьерские расходы", amount: 23500, author: "Мади С.", date: "24 июн, 13:10" },
-  ],
+  perfumes: [],
+  requests: [],
+  expenses: [],
+  workers: [],
+  auditLog: [],
+  sales: [],
+  report: null,
 };
 
 const pageMeta = {
@@ -94,30 +94,275 @@ const pageMeta = {
   profile: ["Аккаунт", "Личный кабинет"],
 };
 
+const adminPages = ["admin", "reports", "workers", "expenses", "log", "settings"];
+
 function money(value) {
-  return new Intl.NumberFormat("ru-RU").format(value) + " ₸";
+  return new Intl.NumberFormat("ru-RU").format(Number(value || 0)) + " ₸";
 }
 
-function initials(name) {
+function formatDateTime(value) {
+  if (!value) return "—";
+  try {
+    return new Intl.DateTimeFormat("ru-RU", {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit"
+    }).format(new Date(value));
+  } catch {
+    return "—";
+  }
+}
+
+function formatDate(value) {
+  if (!value) return new Date().toISOString().slice(0, 10);
+  return value instanceof Date ? value.toISOString().slice(0, 10) : value;
+}
+
+function initials(name = "") {
   return name
     .split(" ")
+    .filter(Boolean)
     .map((part) => part[0])
     .slice(0, 2)
-    .join("");
+    .join("") || "BP";
+}
+
+function escapeHtml(value = "") {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}
+
+function roleTitle(role) {
+  return role === "ADMIN" ? "Администратор" : "Продавец";
+}
+
+function statusTitle(status) {
+  const labels = {
+    ACTIVE: "Активен",
+    ARCHIVED: "В архиве",
+    DISABLED: "Отключён",
+    PENDING_PASSWORD: "Ожидает пароль",
+    OPEN: "Открыта",
+    CLOSED: "Закрыта",
+    PENDING: "Ожидает",
+    APPROVED: "Подтверждена",
+    REJECTED: "Отклонена"
+  };
+  return labels[status] || status || "—";
+}
+
+function mapPerfume(p) {
+  const colors = palette[Number(p.id || 0) % palette.length];
+  return {
+    id: p.id,
+    brand: p.brand,
+    name: p.name,
+    volume: `${p.volumeMl} мл`,
+    volumeMl: p.volumeMl,
+    price: Number(p.salePrice || 0),
+    cost: Number(p.purchasePrice || 0),
+    stock: Number(p.stockQuantity || 0),
+    minStock: Number(p.minStockQuantity || 0),
+    sku: p.sku,
+    status: p.status,
+    category: p.status === "ARCHIVED" ? "Архив" : "Склад",
+    notes: "Карточка загружена из backend API",
+    bg: colors[0],
+    bottle: colors[1],
+    cap: colors[2]
+  };
+}
+
+function normalizePayment(value) {
+  const allowed = ["CASH", "CARD", "TRANSFER", "MIXED"];
+  return allowed.includes(value) ? value : "CARD";
+}
+
+function isAuthenticated() {
+  return Boolean(state.token && state.user);
+}
+
+function isAdmin() {
+  return state.user?.role === "ADMIN";
+}
+
+function authMode() {
+  const params = new URLSearchParams(window.location.search);
+  if (window.location.pathname.includes("password") || params.has("token")) {
+    return "password";
+  }
+  return "login";
+}
+
+async function run(action, successMessage) {
+  state.loading = true;
+  state.error = "";
+  render();
+  try {
+    const result = await action();
+    if (successMessage) showToast(successMessage);
+    return result;
+  } catch (error) {
+    const message = error.message || "Операция не выполнена";
+    state.error = message;
+    showToast("Ошибка", message);
+    if (error.status === 401 || error.status === 403) {
+      logout(false);
+    }
+    return null;
+  } finally {
+    state.loading = false;
+    render();
+  }
+}
+
+async function loadWorkspace() {
+  if (!isAuthenticated()) {
+    state.bootstrapped = true;
+    render();
+    return;
+  }
+
+  state.loading = true;
+  render();
+
+  try {
+    const [perfumes, shift, expenses, sales] = await Promise.all([
+      apiClient.get("/perfumes"),
+      apiClient.get("/cash-shifts/current").catch(() => null),
+      isAdmin() ? apiClient.get("/expenses") : Promise.resolve([]),
+      apiClient.get("/sales").catch(() => []),
+    ]);
+
+    state.perfumes = perfumes.map(mapPerfume);
+    state.currentShift = shift;
+    state.expenses = expenses || [];
+    state.sales = sales || [];
+
+    if (isAdmin()) {
+      await loadAdminData(false);
+    }
+
+    await loadReport(false);
+    state.error = "";
+  } catch (error) {
+    state.error = error.message || "Не удалось загрузить данные";
+    if (error.status === 401 || error.status === 403) {
+      logout(false);
+    }
+  } finally {
+    state.loading = false;
+    state.bootstrapped = true;
+    render();
+  }
+}
+
+async function loadAdminData(shouldRender = true) {
+  if (!isAdmin()) return;
+  const [requests, workers, auditLog] = await Promise.all([
+    apiClient.get("/admin/registrations"),
+    apiClient.get("/admin/workers"),
+    apiClient.get("/audit-log"),
+  ]);
+  state.requests = requests || [];
+  state.workers = workers || [];
+  state.auditLog = auditLog || [];
+  if (shouldRender) render();
+}
+
+async function loadReport(shouldRender = true) {
+  if (!isAdmin()) return;
+  const today = formatDate(new Date());
+  state.report = await apiClient.get(`/reports/daily?date=${today}`);
+  if (shouldRender) render();
+}
+
+function logout(show = true) {
+  authStorage.clear();
+  state.token = null;
+  state.user = null;
+  state.cart = [];
+  state.currentShift = null;
+  state.page = "cash";
+  if (show) showToast("Выход выполнен", "Сессия очищена");
+  render();
 }
 
 function render() {
   const app = document.getElementById("app");
+
+  if (!isAuthenticated()) {
+    app.innerHTML = renderAuthShell();
+    return;
+  }
+
+  if (state.page && adminPages.includes(state.page) && !isAdmin()) {
+    state.page = "cash";
+  }
+
   app.innerHTML = `
     <div class="app-shell">
       ${state.sidebarOpen ? '<div class="sidebar-scrim" data-action="close-sidebar"></div>' : ""}
       ${renderSidebar()}
       <main class="main">
         ${renderTopbar()}
-        <div class="content">${renderPage()}</div>
+        <div class="content">
+          ${state.error ? `<div class="feedback feedback-error">${icon("alert", 16)} ${escapeHtml(state.error)}</div>` : ""}
+          ${state.loading ? `<div class="feedback feedback-info">${icon("clock", 16)} Загрузка данных из backend API…</div>` : ""}
+          ${renderPage()}
+        </div>
       </main>
       ${state.notificationsOpen ? renderNotifications() : ""}
     </div>
+  `;
+}
+
+function renderAuthShell() {
+  return `
+    <main class="auth-shell">
+      <section class="auth-card">
+        <div class="brand auth-brand">
+          <div class="brand-mark">BP</div>
+          <div class="brand-copy"><strong>BAY Parfume</strong><span>operations</span></div>
+        </div>
+        ${authMode() === "password" ? renderPasswordSetup() : renderLogin()}
+      </section>
+    </main>
+  `;
+}
+
+function renderLogin() {
+  return `
+    <div class="auth-copy">
+      <h1>Вход в web-приложение</h1>
+      <p>Введите email и пароль. Роль и доступы берутся из backend, а не из игрушечной кнопки переключения.</p>
+    </div>
+    <form id="login-form" class="auth-form">
+      <label>Email<input class="input" name="email" type="email" autocomplete="email" required placeholder="admin@bay.kz"></label>
+      <label>Пароль<input class="input" name="password" type="password" autocomplete="current-password" required minlength="8" placeholder="••••••••"></label>
+      <button class="btn btn-primary" type="submit" ${state.loading ? "disabled" : ""}>${icon("unlock", 15)} Войти</button>
+    </form>
+  `;
+}
+
+function renderPasswordSetup() {
+  const token = new URLSearchParams(window.location.search).get("token") || "";
+  return `
+    <div class="auth-copy">
+      <h1>Создание пароля</h1>
+      <p>Эта страница используется после подтверждения Telegram-заявки ADMIN в web-админке.</p>
+    </div>
+    <form id="password-setup-form" class="auth-form">
+      <input type="hidden" name="token" value="${escapeHtml(token)}">
+      <label>Новый пароль<input class="input" name="password" type="password" minlength="8" required placeholder="Минимум 8 символов"></label>
+      <label>Повторите пароль<input class="input" name="passwordRepeat" type="password" minlength="8" required placeholder="Повтор пароля"></label>
+      <button class="btn btn-primary" type="submit" ${state.loading ? "disabled" : ""}>${icon("check", 15)} Сохранить пароль</button>
+    </form>
   `;
 }
 
@@ -125,7 +370,7 @@ function renderSidebar() {
   const mainNav = [
     ["cash", "cash", "Касса"],
     ["warehouse", "warehouse", "Склад"],
-    ...(state.role === "ADMIN" ? [["admin", "admin", "Админка", state.requests.length]] : []),
+    ...(isAdmin() ? [["admin", "admin", "Админка", state.requests.length]] : []),
     ["profile", "user", "Личный кабинет"],
   ];
   const adminNav = [
@@ -137,568 +382,224 @@ function renderSidebar() {
   ];
   const navItem = ([page, ico, label, badge]) => `
     <button class="nav-item ${state.page === page ? "active" : ""}" data-page="${page}">
-      ${icon(ico, 18)}
-      <span>${label}</span>
-      ${badge ? `<b class="nav-badge">${badge}</b>` : ""}
+      ${icon(ico, 18)}<span>${label}</span>${badge ? `<b class="nav-badge">${badge}</b>` : ""}
     </button>`;
 
   return `
     <aside class="sidebar ${state.sidebarOpen ? "open" : ""}">
-      <div class="brand">
-        <div class="brand-mark">BP</div>
-        <div class="brand-copy"><strong>BAY Parfume</strong><span>operations</span></div>
-      </div>
+      <div class="brand"><div class="brand-mark">BP</div><div class="brand-copy"><strong>BAY Parfume</strong><span>operations</span></div></div>
       <nav class="nav-wrap">
         <div class="nav-label">Рабочее пространство</div>
         ${mainNav.map(navItem).join("")}
-        ${
-          state.role === "ADMIN"
-            ? `<div class="nav-label">Управление</div>${adminNav.map(navItem).join("")}`
-            : ""
-        }
+        ${isAdmin() ? `<div class="nav-label">Управление</div>${adminNav.map(navItem).join("")}` : ""}
       </nav>
       <div class="sidebar-user">
-        <div class="avatar">АН</div>
-        <div class="sidebar-user-copy">
-          <strong>Айгерим Нурланова</strong>
-          <span>${state.role === "ADMIN" ? "Администратор" : "Продавец-консультант"}</span>
-        </div>
-        <button class="sidebar-role-toggle" data-action="toggle-role" title="Сменить демо-роль">
-          ${icon("more", 14)}
-        </button>
+        <div class="avatar">${initials(state.user?.fullName)}</div>
+        <div class="sidebar-user-copy"><strong>${escapeHtml(state.user?.fullName || "Пользователь")}</strong><span>${roleTitle(state.user?.role)}</span></div>
+        <button class="sidebar-role-toggle" data-action="logout" title="Выйти">${icon("logout", 14)}</button>
       </div>
     </aside>`;
 }
 
 function renderTopbar() {
   const [section, title] = pageMeta[state.page] || pageMeta.cash;
+  const today = new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "long", year: "numeric" }).format(new Date());
   return `
     <header class="topbar">
       <button class="icon-btn mobile-menu" data-action="toggle-sidebar" aria-label="Меню">${icon("menu")}</button>
-      <div class="breadcrumb">
-        <small>${section}</small>
-        <strong>${title}</strong>
-      </div>
+      <div class="breadcrumb"><small>${section}</small><strong>${title}</strong></div>
       <div class="topbar-actions">
-        <div class="date-chip">${icon("calendar", 14)} 25 июня 2026</div>
-        <button class="icon-btn" data-action="help" aria-label="Помощь">${icon("help", 17)}</button>
-        <button class="icon-btn" data-action="notifications" aria-label="Уведомления">
-          ${icon("bell", 17)}<span class="notification-dot"></span>
-        </button>
+        <div class="date-chip">${icon("calendar", 14)} ${today}</div>
+        <button class="icon-btn" data-action="refresh" aria-label="Обновить">${icon("download", 17)}</button>
+        <button class="icon-btn" data-action="notifications" aria-label="Уведомления">${icon("bell", 17)}${state.requests.length ? '<span class="notification-dot"></span>' : ""}</button>
       </div>
     </header>`;
 }
 
 function renderPage() {
   switch (state.page) {
-    case "warehouse":
-      return renderWarehouse();
-    case "admin":
-      return state.role === "ADMIN" ? renderAdmin() : renderCash();
-    case "reports":
-      return renderReports();
-    case "workers":
-      return renderWorkers();
-    case "expenses":
-      return renderExpenses();
-    case "log":
-      return renderLog();
-    case "settings":
-      return renderSettings();
-    case "profile":
-      return renderProfile();
-    default:
-      return renderCash();
+    case "warehouse": return renderWarehouse();
+    case "admin": return isAdmin() ? renderAdmin() : renderCash();
+    case "reports": return isAdmin() ? renderReports() : renderCash();
+    case "workers": return isAdmin() ? renderWorkers() : renderCash();
+    case "expenses": return isAdmin() ? renderExpenses() : renderCash();
+    case "log": return isAdmin() ? renderLog() : renderCash();
+    case "settings": return isAdmin() ? renderSettings() : renderCash();
+    case "profile": return renderProfile();
+    default: return renderCash();
   }
 }
 
 function renderCash() {
-  const filtered = products.filter((p) =>
-    `${p.brand} ${p.name}`.toLowerCase().includes(state.productQuery.toLowerCase()),
+  const filtered = state.perfumes.filter((p) =>
+    `${p.brand} ${p.name} ${p.sku}`.toLowerCase().includes(state.productQuery.toLowerCase()) && p.status === "ACTIVE",
   );
+  const shiftOpen = Boolean(state.currentShift?.id && state.currentShift.status === "OPEN");
+
   return `
     <div class="page-head">
-      <div>
-        <h1 class="page-title">Новая продажа</h1>
-        <p class="page-subtitle">Выберите аромат, добавьте его в чек и примите оплату. Остатки обновятся автоматически.</p>
-      </div>
+      <div><h1 class="page-title">Новая продажа</h1><p class="page-subtitle">Продажи создаются через backend API, сумма считается на сервере, остатки уменьшаются в PostgreSQL.</p></div>
       <div class="page-actions">
-        <button class="btn btn-secondary" data-action="shift-report">${icon("receipt", 15)} Отчёт смены</button>
-        <button class="btn ${state.shiftOpen ? "btn-danger" : "btn-primary"}" data-action="toggle-shift">
-          ${icon(state.shiftOpen ? "lock" : "unlock", 15)} ${state.shiftOpen ? "Закрыть кассу" : "Открыть кассу"}
-        </button>
+        ${isAdmin() ? `<button class="btn btn-secondary" data-page="reports">${icon("receipt", 15)} Отчёт дня</button>` : ""}
+        <button class="btn ${shiftOpen ? "btn-danger" : "btn-primary"}" data-action="toggle-shift">${icon(shiftOpen ? "lock" : "unlock", 15)} ${shiftOpen ? "Закрыть кассу" : "Открыть кассу"}</button>
       </div>
     </div>
-    <div class="shift-banner ${state.shiftOpen ? "" : "closed"}">
-      <div class="shift-state-icon">${icon(state.shiftOpen ? "check" : "lock", 18)}</div>
-      <div class="shift-copy">
-        <strong>${state.shiftOpen ? "Кассовая смена открыта" : "Кассовая смена закрыта"}</strong>
-        <span>${state.shiftOpen ? `Открыла Айгерим Нурланова в ${state.shiftOpenedAt} · В кассе 125 000 ₸` : "Откройте смену, чтобы начать продажи"}</span>
-      </div>
-      ${state.shiftOpen ? '<span class="status">Активна</span>' : '<span class="status neutral">Неактивна</span>'}
+    <div class="shift-banner ${shiftOpen ? "" : "closed"}">
+      <div class="shift-state-icon">${icon(shiftOpen ? "check" : "lock", 18)}</div>
+      <div class="shift-copy"><strong>${shiftOpen ? "Кассовая смена открыта" : "Кассовая смена закрыта"}</strong><span>${shiftOpen ? `Смена #${state.currentShift.id} · открыта ${formatDateTime(state.currentShift.openedAt)} · ${money(state.currentShift.openingCash)} на старте` : "Откройте смену, чтобы провести продажу"}</span></div>
+      ${shiftOpen ? '<span class="status">Активна</span>' : '<span class="status neutral">Неактивна</span>'}
     </div>
     <div class="cash-layout">
       <section>
-        <div class="catalog-toolbar">
-          <div class="search-field">${icon("search", 16)}<input id="product-search" value="${state.productQuery}" placeholder="Найти парфюм по названию или бренду…" /></div>
-          <select class="select" aria-label="Категория"><option>Все категории</option><option>Унисекс</option><option>Женские</option><option>Мужские</option></select>
-        </div>
-        <div class="product-grid">
-          ${filtered.map((p) => renderProductCard(p)).join("") || renderEmptySearch()}
-        </div>
+        <div class="catalog-toolbar"><div class="search-field">${icon("search", 16)}<input id="product-search" value="${escapeHtml(state.productQuery)}" placeholder="Найти парфюм по названию, бренду или SKU…" /></div></div>
+        <div class="product-grid">${filtered.map(renderProductCard).join("") || renderEmptySearch("Нет активных парфюмов", "Добавьте парфюмы в склад или проверьте фильтр поиска.")}</div>
       </section>
-      ${renderCart()}
+      ${renderCart(shiftOpen)}
     </div>`;
 }
 
 function renderProductCard(p) {
   return `
     <article class="product-card" data-action="add-to-cart" data-id="${p.id}">
-      <div class="product-visual" style="--visual-bg:${p.bg}">
-        <span class="stock-tag ${p.stock <= 3 ? "low" : ""}">${p.stock <= 3 ? `Мало · ${p.stock}` : `${p.stock} шт.`}</span>
-        <div class="bottle" style="--bottle-color:${p.bottle};--cap-color:${p.cap}"></div>
-      </div>
-      <div class="product-info">
-        <div class="product-brand">${p.brand}</div>
-        <div class="product-name">${p.name}</div>
-        <div class="product-meta"><span class="product-volume">${p.volume}</span><strong class="product-price">${money(p.price)}</strong></div>
-      </div>
+      <div class="product-visual" style="--visual-bg:${p.bg}"><span class="stock-tag ${p.stock <= p.minStock ? "low" : ""}">${p.stock <= p.minStock ? `Мало · ${p.stock}` : `${p.stock} шт.`}</span><div class="bottle" style="--bottle-color:${p.bottle};--cap-color:${p.cap}"></div></div>
+      <div class="product-info"><span class="product-brand">${escapeHtml(p.brand)}</span><strong class="product-name">${escapeHtml(p.name)}</strong><div class="product-meta"><span>${escapeHtml(p.volume)}</span><span>${escapeHtml(p.sku)}</span></div><div class="product-price">${money(p.price)}</div></div>
     </article>`;
 }
 
-function renderEmptySearch() {
-  return `<div class="card" style="grid-column:1/-1">${renderEmpty("search", "Ничего не найдено", "Попробуйте изменить запрос или выбрать другую категорию.")}</div>`;
-}
-
-function renderCart() {
-  const count = state.cart.reduce((sum, item) => sum + item.qty, 0);
-  const subtotal = state.cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+function renderCart(shiftOpen) {
+  const total = state.cart.reduce((sum, item) => sum + item.price * item.qty, 0);
   return `
-    <aside class="card cart-card">
-      <div class="card-head">
-        <div><h2 class="card-title">Текущий чек</h2><div class="card-kicker">${state.shiftOpen ? "Смена № 0428" : "Касса закрыта"}</div></div>
-        <span class="cart-count">${count}</span>
+    <aside class="cart-panel">
+      <div class="cart-head"><div><h2>Чек продажи</h2><p>${state.cart.length ? `${state.cart.length} поз.` : "Пока пусто"}</p></div><span class="status ${shiftOpen ? "" : "neutral"}">${shiftOpen ? "готов" : "закрыто"}</span></div>
+      <div class="cart-list">${state.cart.map(renderCartItem).join("") || renderEmptyCart()}</div>
+      <div class="payment-grid">
+        ${[["CASH", "banknote", "Наличные"], ["CARD", "card", "Карта"], ["TRANSFER", "split", "Перевод"], ["MIXED", "receipt", "Смешанная"]].map(([method, ico, label]) => `<button class="payment-option ${state.payment === method ? "active" : ""}" data-payment="${method}">${icon(ico, 16)}<span>${label}</span></button>`).join("")}
       </div>
-      ${
-        state.cart.length
-          ? `<div class="cart-list">${state.cart.map(renderCartLine).join("")}</div>`
-          : renderEmpty("cart", "Чек пока пуст", "Нажмите на карточку аромата, чтобы добавить его в продажу.")
-      }
-      <div class="cart-summary">
-        <div class="summary-line"><span>Позиций</span><strong>${count}</strong></div>
-        <div class="summary-line"><span>Скидка</span><strong>0 ₸</strong></div>
-        <div class="summary-line total"><span>К оплате</span><strong>${money(subtotal)}</strong></div>
-        <div class="payment-types">
-          <button class="pay-type ${state.payment === "card" ? "active" : ""}" data-payment="card">${icon("card", 15)}Карта</button>
-          <button class="pay-type ${state.payment === "cash" ? "active" : ""}" data-payment="cash">${icon("banknote", 15)}Наличные</button>
-          <button class="pay-type ${state.payment === "split" ? "active" : ""}" data-payment="split">${icon("split", 15)}Смешанная</button>
-        </div>
-        <button class="btn btn-primary" data-action="checkout" ${!state.cart.length || !state.shiftOpen ? "disabled" : ""}>${icon("check", 15)} Провести продажу</button>
-      </div>
+      <div class="cart-summary"><div><span>Итого</span><strong>${money(total)}</strong></div><button class="btn btn-primary" data-action="checkout" ${!state.cart.length || !shiftOpen ? "disabled" : ""}>${icon("check", 15)} Провести продажу</button></div>
     </aside>`;
 }
 
-function renderCartLine(item) {
+function renderCartItem(item) {
   return `
-    <div class="cart-line">
-      <div class="cart-thumb" style="--visual-bg:${item.bg}"><div class="cart-mini-bottle" style="--bottle-color:${item.bottle}"></div></div>
-      <div class="cart-line-copy"><strong>${item.name}</strong><span>${item.volume} · ${money(item.price)}</span></div>
-      <div class="qty-control">
-        <button data-action="decrease-qty" data-id="${item.id}">−</button>
-        <span>${item.qty}</span>
-        <button data-action="increase-qty" data-id="${item.id}">+</button>
-      </div>
+    <div class="cart-item">
+      <div class="cart-thumb" style="--thumb-bg:${item.bg}"><div class="mini-bottle" style="--bottle-color:${item.bottle};--cap-color:${item.cap}"></div></div>
+      <div class="cart-item-copy"><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.brand)} · ${money(item.price)}</span></div>
+      <div class="qty-control"><button data-action="decrease-qty" data-id="${item.id}">−</button><b>${item.qty}</b><button data-action="increase-qty" data-id="${item.id}">+</button></div>
     </div>`;
 }
 
-function renderEmpty(ico, title, text) {
-  return `<div class="empty-state"><div><div class="empty-icon">${icon(ico, 21)}</div><strong>${title}</strong><p>${text}</p></div></div>`;
+function renderEmptyCart() {
+  return `<div class="empty-cart">${icon("cart", 30)}<strong>Чек пуст</strong><span>Выберите парфюм из каталога слева</span></div>`;
 }
 
 function renderWarehouse() {
-  const filtered = products.filter((p) => {
-    const matchesQuery = `${p.brand} ${p.name} ${p.sku}`.toLowerCase().includes(state.inventoryQuery.toLowerCase());
-    const matchesFilter =
-      state.inventoryFilter === "all" ||
-      (state.inventoryFilter === "low" && p.stock <= 3) ||
-      (state.inventoryFilter === "women" && p.category === "Женский") ||
-      (state.inventoryFilter === "men" && p.category === "Мужской") ||
-      (state.inventoryFilter === "unisex" && p.category === "Унисекс");
-    return matchesQuery && matchesFilter;
+  const filtered = state.perfumes.filter((p) => {
+    const matchQuery = `${p.brand} ${p.name} ${p.sku}`.toLowerCase().includes(state.inventoryQuery.toLowerCase());
+    const matchFilter = state.inventoryFilter === "all" || (state.inventoryFilter === "low" && p.stock <= p.minStock) || (state.inventoryFilter === "archived" && p.status === "ARCHIVED");
+    return matchQuery && matchFilter;
   });
-  const stockValue = products.reduce((sum, p) => sum + p.cost * p.stock, 0);
-  return `
-    <div class="page-head">
-      <div>
-        <h1 class="page-title">Склад парфюмов</h1>
-        <p class="page-subtitle">Актуальные остатки, закупочные цены и карточки товаров в одном каталоге.</p>
-      </div>
-      ${
-        state.role === "ADMIN"
-          ? `<div class="page-actions"><button class="btn btn-secondary" data-action="export">${icon("download", 15)} Экспорт</button><button class="btn btn-primary" data-action="add-product">${icon("plus", 15)} Добавить парфюм</button></div>`
-          : ""
-      }
-    </div>
-    <div class="stats-grid">
-      ${statCard("warehouse", "Всего позиций", products.length, "54 флакона на складе")}
-      ${statCard("expense", "Стоимость склада", money(stockValue), "По закупочной стоимости")}
-      ${statCard("alert", "Низкий остаток", products.filter((p) => p.stock <= 3).length, "Требуют внимания", "down")}
-      ${statCard("arrowUp", "Продано за месяц", "126 шт.", "+18% к маю")}
-    </div>
-    <div class="inventory-controls">
-      <div class="search-field">${icon("search", 16)}<input id="inventory-search" value="${state.inventoryQuery}" placeholder="Поиск по названию, бренду или SKU…" /></div>
-      <div class="segmented">
-        ${[
-          ["all", "Все"],
-          ["low", "Мало"],
-          ["women", "Женские"],
-          ["men", "Мужские"],
-          ["unisex", "Унисекс"],
-        ]
-          .map(([value, label]) => `<button class="segment ${state.inventoryFilter === value ? "active" : ""}" data-inventory-filter="${value}">${label}</button>`)
-          .join("")}
-      </div>
-      <div class="view-toggle">
-        <button class="icon-btn ${state.inventoryView === "grid" ? "active" : ""}" data-view="grid">${icon("grid", 16)}</button>
-        <button class="icon-btn ${state.inventoryView === "list" ? "active" : ""}" data-view="list">${icon("list", 16)}</button>
-      </div>
-    </div>
-    ${
-      state.inventoryView === "grid"
-        ? `<div class="inventory-grid">${filtered.map(renderInventoryCard).join("") || renderEmptySearch()}</div>`
-        : renderInventoryTable(filtered)
-    }`;
-}
+  const lowCount = state.perfumes.filter((p) => p.stock <= p.minStock).length;
 
-function statCard(ico, label, value, foot, trend = "") {
   return `
-    <div class="stat-card">
-      <div class="stat-top"><span class="stat-label">${label}</span><span class="stat-icon">${icon(ico, 16)}</span></div>
-      <div class="stat-value">${value}</div>
-      <div class="stat-foot">${trend ? `<span class="trend ${trend}">${icon(trend === "down" ? "alert" : "arrowUp", 10)}</span>` : ""}${foot}</div>
-    </div>`;
+    <div class="page-head"><div><h1 class="page-title">Склад парфюмов</h1><p class="page-subtitle">Данные загружаются из PostgreSQL через /api/perfumes.</p></div>${isAdmin() ? `<div class="page-actions"><button class="btn btn-primary" data-action="add-product">${icon("plus", 15)} Добавить парфюм</button></div>` : ""}</div>
+    <div class="inventory-controls">
+      <div class="search-field">${icon("search", 16)}<input id="inventory-search" value="${escapeHtml(state.inventoryQuery)}" placeholder="Поиск по складу…" /></div>
+      <button class="filter-chip ${state.inventoryFilter === "all" ? "active" : ""}" data-inventory-filter="all">Все · ${state.perfumes.length}</button>
+      <button class="filter-chip ${state.inventoryFilter === "low" ? "active" : ""}" data-inventory-filter="low">Низкий остаток · ${lowCount}</button>
+      <button class="filter-chip ${state.inventoryFilter === "archived" ? "active" : ""}" data-inventory-filter="archived">Архив</button>
+      <div class="view-toggle"><button class="${state.inventoryView === "grid" ? "active" : ""}" data-view="grid">${icon("grid", 15)}</button><button class="${state.inventoryView === "list" ? "active" : ""}" data-view="list">${icon("list", 15)}</button></div>
+    </div>
+    ${state.inventoryView === "list" ? renderInventoryTable(filtered) : `<div class="inventory-grid">${filtered.map(renderInventoryCard).join("") || renderEmptySearch("Ничего не найдено", "Измените фильтр или добавьте парфюм.")}</div>`}`;
 }
 
 function renderInventoryCard(p) {
   return `
     <article class="inventory-card" data-action="product-detail" data-id="${p.id}">
-      <div class="product-visual" style="--visual-bg:${p.bg}">
-        <span class="stock-tag ${p.stock <= 3 ? "low" : ""}">${p.stock <= 3 ? "Низкий остаток" : "В наличии"}</span>
-        <div class="bottle" style="--bottle-color:${p.bottle};--cap-color:${p.cap}"></div>
-      </div>
-      <div class="inventory-card-body">
-        <div class="inventory-card-top">
-          <div><div class="product-brand">${p.brand}</div><h3>${p.name}</h3></div>
-          <button class="more-btn">${icon("more", 16)}</button>
-        </div>
-        <div class="inventory-specs">
-          <div class="spec"><span>Остаток</span><strong>${p.stock} шт.</strong></div>
-          <div class="spec"><span>Цена</span><strong>${money(p.price)}</strong></div>
-          <div class="spec"><span>Объём</span><strong>${p.volume}</strong></div>
-          <div class="spec"><span>SKU</span><strong>${p.sku}</strong></div>
-        </div>
-      </div>
+      <div class="product-visual" style="--visual-bg:${p.bg}"><span class="stock-tag ${p.stock <= p.minStock ? "low" : ""}">${p.stock} шт.</span><div class="bottle" style="--bottle-color:${p.bottle};--cap-color:${p.cap}"></div></div>
+      <div class="inventory-card-body"><div class="inventory-card-top"><span class="product-brand">${escapeHtml(p.brand)}</span><span class="status ${p.status === "ACTIVE" ? "" : "neutral"}">${statusTitle(p.status)}</span></div><h3>${escapeHtml(p.name)}</h3><div class="inventory-specs"><span>SKU</span><strong>${escapeHtml(p.sku)}</strong><span>Цена</span><strong>${money(p.price)}</strong><span>Мин. остаток</span><strong>${p.minStock}</strong></div></div>
     </article>`;
 }
 
-function renderInventoryTable(list) {
-  return `
-    <div class="card inventory-table-wrap table-scroll">
-      <table class="data-table">
-        <thead><tr><th>Товар</th><th>Категория</th><th>SKU</th><th>Остаток</th><th>Закупка</th><th>Цена</th><th>Статус</th></tr></thead>
-        <tbody>
-          ${list
-            .map(
-              (p) => `<tr data-action="product-detail" data-id="${p.id}">
-                <td><div class="table-product"><div class="cart-thumb" style="--visual-bg:${p.bg}"><div class="cart-mini-bottle" style="--bottle-color:${p.bottle}"></div></div><div><strong>${p.name}</strong><span>${p.brand}</span></div></div></td>
-                <td>${p.category}</td><td>${p.sku}</td><td><strong>${p.stock} шт.</strong></td><td>${money(p.cost)}</td><td><strong>${money(p.price)}</strong></td>
-                <td><span class="status ${p.stock <= 3 ? "danger" : ""}">${p.stock <= 3 ? "Мало" : "В наличии"}</span></td>
-              </tr>`,
-            )
-            .join("")}
-        </tbody>
-      </table>
-    </div>`;
+function renderInventoryTable(items) {
+  return `<div class="inventory-table-wrap"><table><thead><tr><th>Парфюм</th><th>SKU</th><th>Остаток</th><th>Цена</th><th>Статус</th></tr></thead><tbody>${items.map((p) => `<tr data-action="product-detail" data-id="${p.id}"><td><div class="table-product"><div class="cart-thumb" style="--thumb-bg:${p.bg}"><div class="mini-bottle" style="--bottle-color:${p.bottle};--cap-color:${p.cap}"></div></div><div><strong>${escapeHtml(p.name)}</strong><span>${escapeHtml(p.brand)} · ${escapeHtml(p.volume)}</span></div></div></td><td>${escapeHtml(p.sku)}</td><td>${p.stock} шт.</td><td>${money(p.price)}</td><td>${statusTitle(p.status)}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
 function renderAdmin() {
   return `
-    <div class="page-head">
-      <div><h1 class="page-title">Добрый день, Айгерим</h1><p class="page-subtitle">Система работает штатно. Ниже — главное, что требует вашего внимания сегодня.</p></div>
-      <div class="page-actions"><button class="btn btn-secondary" data-page="log">${icon("log", 15)} Журнал</button><button class="btn btn-primary" data-action="add-product">${icon("plus", 15)} Новый парфюм</button></div>
-    </div>
-    <section class="admin-hero">
-      <div class="admin-hero-copy"><div class="eyebrow">BAY Parfume · Operations</div><h2>Сегодня выручка выше плана на 12%</h2><p>Команда провела 18 продаж. Самый популярный аромат дня — Baccarat Rouge 540.</p></div>
-      <div class="hero-metric"><span>Выручка сегодня</span><strong>1 284 000 ₸</strong><span style="margin-top:7px;color:#cfe1d5">↗ +17% к среднему</span></div>
-    </section>
-    <div class="stats-grid">
-      ${statCard("cash", "Продажи сегодня", "18", "+3 к вчерашнему дню", "up")}
-      ${statCard("expense", "Средний чек", "71 333 ₸", "+8,4% за неделю", "up")}
-      ${statCard("warehouse", "Остатки", "54 шт.", "8 товарных позиций")}
-      ${statCard("alert", "Требуют внимания", "5", "3 заявки · 2 остатка", "down")}
-    </div>
+    <div class="page-head"><div><h1 class="page-title">Админ-панель</h1><p class="page-subtitle">Подтверждение Telegram-регистраций и быстрые действия ADMIN.</p></div><div class="page-actions"><button class="btn btn-secondary" data-action="refresh-admin">${icon("download", 15)} Обновить</button><button class="btn btn-primary" data-action="add-product">${icon("plus", 15)} Новый парфюм</button></div></div>
     <div class="dashboard-grid">
-      <div class="card">
-        <div class="card-head"><div><h2 class="card-title">Быстрые действия</h2><div class="card-kicker">Частые операции администратора</div></div></div>
-        <div class="card-body"><div class="quick-grid">
-          ${quickCard("plus", "Добавить парфюм", "Новая карточка товара", "add-product")}
-          ${quickCard("users", "Работники", "Доступы и роли", null, "workers")}
-          ${quickCard("expense", "Добавить расход", "Зафиксировать затраты", "add-expense")}
-          ${quickCard("report", "Отчёт за день", "Продажи и прибыль", null, "reports")}
-          ${quickCard("log", "Журнал действий", "События системы", null, "log")}
-          ${quickCard("settings", "Настройки", "Telegram и уведомления", null, "settings")}
-        </div></div>
-      </div>
-      <div class="card">
-        <div class="card-head"><div><h2 class="card-title">Последние события</h2><div class="card-kicker">Обновляется в реальном времени</div></div><button class="btn btn-ghost btn-sm" data-page="log">Все</button></div>
-        ${renderActivityList()}
-      </div>
+      ${metricCard("Ожидают подтверждения", state.requests.length, "Telegram-заявки", "telegram")}
+      ${metricCard("Парфюмов на складе", state.perfumes.length, "карточек", "warehouse")}
+      ${metricCard("Низкий остаток", state.perfumes.filter((p) => p.stock <= p.minStock).length, "нужна проверка", "alert")}
+      ${metricCard("Сотрудников", state.workers.length, "ADMIN/TRADER", "users")}
     </div>
-    <div class="card" style="margin-top:18px">
-      <div class="card-head"><div><h2 class="card-title">Заявки на регистрацию</h2><div class="card-kicker">Поступили через Telegram Bot</div></div><span class="status info">${state.requests.length} новых</span></div>
-      <div class="requests-list">
-        ${
-          state.requests.length
-            ? state.requests.map(renderRequest).join("")
-            : `<div style="padding:12px">${renderEmpty("check", "Все заявки обработаны", "Новые регистрации появятся здесь автоматически.")}</div>`
-        }
-      </div>
-    </div>`;
+    <section class="panel"><div class="panel-head"><h2>Заявки на регистрацию</h2><p>Пользователь получит Telegram-уведомление после решения.</p></div><div class="request-list">${state.requests.map(renderRequest).join("") || renderEmptySearch("Нет заявок", "Новые регистрации появятся здесь после Telegram Bot.")}</div></section>`;
 }
 
-function quickCard(ico, title, text, action, page) {
-  return `<button class="quick-card" ${action ? `data-action="${action}"` : ""} ${page ? `data-page="${page}"` : ""}><span class="quick-icon">${icon(ico, 18)}</span><span class="quick-copy"><strong>${title}</strong><span>${text}</span></span>${icon("arrowRight", 14)}</button>`;
-}
-
-function renderActivityList() {
-  const activity = [
-    ["cash", "Продажа на 148 000 ₸", "Мади С. · Baccarat Rouge 540", "7 мин"],
-    ["warehouse", "Остаток снижен до 2 шт.", "Le Labo · Santal 33", "24 мин"],
-    ["expense", "Добавлен расход 23 500 ₸", "Курьерские расходы", "1 ч"],
-    ["user", "Вход в систему", "Айгерим Нурланова", "2 ч"],
-  ];
-  return `<div class="activity-list">${activity
-    .map(
-      ([ico, title, sub, time]) => `<div class="activity-row"><div class="activity-icon">${icon(ico, 14)}</div><div class="activity-copy"><strong>${title}</strong><span>${sub}</span></div><time class="activity-time">${time}</time></div>`,
-    )
-    .join("")}</div>`;
+function metricCard(title, value, caption, ico) {
+  return `<article class="metric-card"><span class="metric-icon">${icon(ico, 18)}</span><div><strong>${value}</strong><span>${title}</span><small>${caption}</small></div></article>`;
 }
 
 function renderRequest(r) {
-  return `<div class="request-row"><div class="avatar" style="background:${r.color}">${r.initials}</div><div class="request-copy"><strong>${r.name}</strong><span>${r.contact}</span></div><div class="request-actions"><button class="btn btn-secondary btn-sm" data-action="reject-user" data-id="${r.id}">${icon("x", 13)} Отклонить</button><button class="btn btn-primary btn-sm" data-action="approve-user" data-id="${r.id}">${icon("check", 13)} Подтвердить</button></div></div>`;
+  return `<div class="request-row"><div class="avatar">${initials(r.fullName)}</div><div class="request-copy"><strong>${escapeHtml(r.fullName)}</strong><span>${escapeHtml(r.phone || "без телефона")} · ${escapeHtml(r.email)} · ${r.requestedRole}</span></div><div class="request-actions"><button class="btn btn-secondary btn-sm" data-action="reject-user" data-id="${r.id}">${icon("x", 13)} Отклонить</button><button class="btn btn-primary btn-sm" data-action="approve-user" data-id="${r.id}">${icon("check", 13)} Подтвердить</button></div></div>`;
 }
 
 function renderReports() {
+  const report = state.report;
   return `
-    <div class="page-head">
-      <div><h1 class="page-title">Отчёты и аналитика</h1><p class="page-subtitle">Продажи, прибыль и эффективность команды за выбранный период.</p></div>
-      <div class="page-actions"><select class="select"><option>Последние 7 дней</option><option>Этот месяц</option><option>Этот квартал</option></select><button class="btn btn-secondary" data-action="export">${icon("download", 15)} Экспорт PDF</button></div>
+    <div class="page-head"><div><h1 class="page-title">Отчёт за день</h1><p class="page-subtitle">Базовая аналитика считается backend из продаж и расходов.</p></div><div class="page-actions"><button class="btn btn-secondary" data-action="refresh-report">${icon("download", 15)} Обновить</button></div></div>
+    <div class="dashboard-grid">
+      ${metricCard("Продаж", report?.salesCount ?? 0, "операций", "receipt")}
+      ${metricCard("Выручка", money(report?.revenue), "за сегодня", "cash")}
+      ${metricCard("Расходы", money(report?.expenses), "за сегодня", "expense")}
+      ${metricCard("Прибыль", money(report?.profit), "выручка - расходы", "arrowUp")}
     </div>
-    <div class="stats-grid">
-      ${statCard("cash", "Выручка", "5 846 000 ₸", "+14,2% за период", "up")}
-      ${statCard("report", "Валовая прибыль", "1 924 000 ₸", "Маржа 32,9%", "up")}
-      ${statCard("receipt", "Количество продаж", "83", "+11 продаж", "up")}
-      ${statCard("expense", "Расходы", "529 500 ₸", "9,1% от выручки")}
-    </div>
-    <div class="report-grid">
-      <div class="card chart-card">
-        <div class="card-head"><div><h2 class="card-title">Динамика выручки</h2><div class="card-kicker">18–24 июня 2026</div></div><span class="status">+14,2%</span></div>
-        <div class="card-body">${renderChart()}</div>
-      </div>
-      <div class="card">
-        <div class="card-head"><div><h2 class="card-title">Топ ароматов</h2><div class="card-kicker">По сумме продаж</div></div></div>
-        <div class="ranking-list">
-          ${[
-            ["Baccarat Rouge 540", "6 продаж", "888 000 ₸"],
-            ["Creed Aventus", "5 продаж", "780 000 ₸"],
-            ["Lost Cherry", "5 продаж", "595 000 ₸"],
-            ["Angels' Share", "4 продажи", "564 000 ₸"],
-            ["Santal 33", "3 продажи", "396 000 ₸"],
-          ]
-            .map(([name, count, value], i) => `<div class="ranking-row"><span class="rank">${i + 1}</span><div class="ranking-copy"><strong>${name}</strong><span>${count}</span></div><strong class="ranking-value">${value}</strong></div>`)
-            .join("")}
-        </div>
-      </div>
-    </div>
-    <div class="card" style="margin-top:18px">
-      <div class="card-head"><div><h2 class="card-title">Продажи за сегодня</h2><div class="card-kicker">Детализация по чекам</div></div><button class="btn btn-ghost btn-sm">${icon("filter", 13)} Фильтры</button></div>
-      <div class="table-scroll"><table class="data-table"><thead><tr><th>Время</th><th>Чек</th><th>Продавец</th><th>Позиций</th><th>Оплата</th><th>Сумма</th></tr></thead><tbody>
-        ${[
-          ["14:42", "#0428-018", "Мади С.", "1", "Карта", "148 000 ₸"],
-          ["14:05", "#0428-017", "Алина К.", "2", "Карта", "226 000 ₸"],
-          ["13:31", "#0428-016", "Мади С.", "1", "Наличные", "107 000 ₸"],
-          ["12:48", "#0428-015", "Алина К.", "1", "Карта", "156 000 ₸"],
-          ["11:26", "#0428-014", "Мади С.", "2", "Смешанная", "239 000 ₸"],
-        ].map((r) => `<tr>${r.map((c, i) => `<td>${i === 5 ? `<strong>${c}</strong>` : c}</td>`).join("")}</tr>`).join("")}
-      </tbody></table></div>
-    </div>`;
+    <section class="panel"><div class="panel-head"><h2>Последние продажи</h2><p>Список берётся из /api/sales.</p></div>${renderSalesTable()}</section>`;
 }
 
-function renderChart() {
-  return `
-    <div class="chart-wrap">
-      <svg class="chart-svg" viewBox="0 0 700 220" preserveAspectRatio="none">
-        <defs><linearGradient id="areaGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#702d3b" stop-opacity=".2"/><stop offset="100%" stop-color="#702d3b" stop-opacity="0"/></linearGradient></defs>
-        <line class="chart-grid-line" x1="0" y1="30" x2="700" y2="30"/><line class="chart-grid-line" x1="0" y1="90" x2="700" y2="90"/><line class="chart-grid-line" x1="0" y1="150" x2="700" y2="150"/><line class="chart-grid-line" x1="0" y1="210" x2="700" y2="210"/>
-        <path class="chart-area" d="M0 174 C55 160 64 142 110 147 S177 183 225 148 S287 99 340 112 S410 139 458 105 S524 59 575 78 S643 42 700 48 L700 220 L0 220Z"/>
-        <path class="chart-line" d="M0 174 C55 160 64 142 110 147 S177 183 225 148 S287 99 340 112 S410 139 458 105 S524 59 575 78 S643 42 700 48"/>
-        <circle class="chart-dot" cx="0" cy="174" r="4"/><circle class="chart-dot" cx="110" cy="147" r="4"/><circle class="chart-dot" cx="225" cy="148" r="4"/><circle class="chart-dot" cx="340" cy="112" r="4"/><circle class="chart-dot" cx="458" cy="105" r="4"/><circle class="chart-dot" cx="575" cy="78" r="4"/><circle class="chart-dot" cx="700" cy="48" r="4"/>
-      </svg>
-    </div>
-    <div class="chart-labels"><span>18 июн</span><span>19 июн</span><span>20 июн</span><span>21 июн</span><span>22 июн</span><span>23 июн</span><span>24 июн</span></div>`;
+function renderSalesTable() {
+  return `<div class="table-scroll"><table><thead><tr><th>ID</th><th>Смена</th><th>Метод</th><th>Сумма</th><th>Дата</th></tr></thead><tbody>${state.sales.map((s) => `<tr><td>#${s.id}</td><td>#${s.shiftId}</td><td>${s.paymentMethod}</td><td>${money(s.totalAmount)}</td><td>${formatDateTime(s.createdAt)}</td></tr>`).join("") || `<tr><td colspan="5">Продаж пока нет</td></tr>`}</tbody></table></div>`;
 }
 
 function renderWorkers() {
-  const workers = [
-    ["АН", "Айгерим Нурланова", "ADMIN", "1 284 000 ₸", "18", true],
-    ["МС", "Мади Сейдахмет", "TRADER", "764 000 ₸", "11", true],
-    ["АК", "Алина Ким", "TRADER", "520 000 ₸", "7", true],
-    ["ЕР", "Ерлан Рахимов", "TRADER", "—", "0", false],
-  ];
   return `
-    <div class="page-head">
-      <div><h1 class="page-title">Работники</h1><p class="page-subtitle">Управление доступами, ролями и статусами сотрудников.</p></div>
-      <div class="page-actions"><button class="btn btn-secondary" data-action="invite">${icon("telegram", 15)} Пригласить</button></div>
-    </div>
-    <div class="workers-grid">
-      ${workers
-        .map(
-          ([ini, name, role, sales, checks, active]) => `<article class="worker-card">
-            <div class="worker-top"><div class="worker-avatar">${ini}</div><div class="worker-copy"><strong>${name}</strong><span>${role === "ADMIN" ? "Администратор" : "Продавец-консультант"}</span></div><button class="more-btn">${icon("more", 16)}</button></div>
-            <div style="margin-top:13px"><span class="status ${active ? "" : "danger"}">${active ? "Активен" : "Отключён"}</span></div>
-            <div class="worker-stats"><div class="worker-stat"><span>Продажи сегодня</span><strong>${sales}</strong></div><div class="worker-stat"><span>Чеков</span><strong>${checks}</strong></div></div>
-            <div style="display:flex;gap:7px;margin-top:13px"><button class="btn btn-secondary btn-sm" style="flex:1">${icon("edit", 12)} Изменить</button><button class="btn ${active ? "btn-danger" : "btn-primary"} btn-sm" data-action="toggle-worker">${icon(active ? "lock" : "unlock", 12)} ${active ? "Отключить" : "Включить"}</button></div>
-          </article>`,
-        )
-        .join("")}
-    </div>
-    <div class="card" style="margin-top:18px">
-      <div class="card-head"><div><h2 class="card-title">Заявки через Telegram</h2><div class="card-kicker">Ожидают решения администратора</div></div><span class="status info">${state.requests.length}</span></div>
-      <div class="requests-list">${state.requests.length ? state.requests.map(renderRequest).join("") : renderEmpty("check", "Заявок нет", "Все входящие регистрации обработаны.")}</div>
-    </div>`;
+    <div class="page-head"><div><h1 class="page-title">Работники</h1><p class="page-subtitle">Статус сотрудников меняется через backend и влияет на вход в систему.</p></div></div>
+    <div class="workers-grid">${state.workers.map(renderWorker).join("") || renderEmptySearch("Работников нет", "Создайте их через Telegram-регистрацию и подтверждение.")}</div>`;
+}
+
+function renderWorker(worker) {
+  const active = worker.status === "ACTIVE";
+  return `<article class="worker-card"><div class="worker-top"><div class="worker-avatar">${initials(worker.fullName)}</div><div class="worker-copy"><strong>${escapeHtml(worker.fullName)}</strong><span>${worker.role} · ${escapeHtml(worker.email)}</span></div><span class="status ${active ? "" : "neutral"}">${statusTitle(worker.status)}</span></div><div class="worker-stats"><div class="worker-stat"><span>Телефон</span><strong>${escapeHtml(worker.phone || "—")}</strong></div><div class="worker-stat"><span>Роль</span><strong>${worker.role}</strong></div></div><div style="display:flex;gap:7px;margin-top:13px"><button class="btn ${active ? "btn-danger" : "btn-primary"} btn-sm" data-action="toggle-worker" data-id="${worker.id}" data-status="${active ? "DISABLED" : "ACTIVE"}">${icon(active ? "lock" : "unlock", 12)} ${active ? "Отключить" : "Включить"}</button></div></article>`;
 }
 
 function renderExpenses() {
-  const total = state.expenses.reduce((sum, e) => sum + e.amount, 0);
   return `
-    <div class="page-head">
-      <div><h1 class="page-title">Расходы</h1><p class="page-subtitle">Учёт операционных расходов и контроль затрат бизнеса.</p></div>
-      <div class="page-actions"><button class="btn btn-secondary" data-action="export">${icon("download", 15)} Экспорт</button><button class="btn btn-primary" data-action="add-expense">${icon("plus", 15)} Добавить расход</button></div>
-    </div>
-    <div class="stats-grid">
-      ${statCard("expense", "Расходы в июне", money(total), "3 операции")}
-      ${statCard("cash", "Доля от выручки", "9,1%", "В пределах плана")}
-      ${statCard("calendar", "План на месяц", "680 000 ₸", `Осталось ${money(680000 - total)}`)}
-      ${statCard("arrowUp", "Крупнейшая статья", "Аренда", "79,3% всех расходов")}
-    </div>
-    <div class="card">
-      <div class="card-head"><div><h2 class="card-title">История расходов</h2><div class="card-kicker">Июнь 2026</div></div><button class="btn btn-ghost btn-sm">${icon("filter", 13)} Фильтры</button></div>
-      <div class="table-scroll"><table class="data-table"><thead><tr><th>Дата</th><th>Категория</th><th>Комментарий</th><th>Добавил</th><th>Сумма</th><th></th></tr></thead><tbody>
-        ${state.expenses.map((e) => `<tr><td>${e.date}</td><td><span class="status neutral">${e.category}</span></td><td>${e.comment}</td><td>${e.author}</td><td><strong>${money(e.amount)}</strong></td><td><button class="more-btn">${icon("more", 15)}</button></td></tr>`).join("")}
-      </tbody></table></div>
-    </div>`;
+    <div class="page-head"><div><h1 class="page-title">Расходы</h1><p class="page-subtitle">Расходы сохраняются в PostgreSQL и попадают в отчёт дня.</p></div><div class="page-actions"><button class="btn btn-primary" data-action="add-expense">${icon("plus", 15)} Добавить расход</button></div></div>
+    <section class="panel"><div class="table-scroll"><table><thead><tr><th>Название</th><th>Категория</th><th>Сумма</th><th>Комментарий</th><th>Дата</th></tr></thead><tbody>${state.expenses.map((e) => `<tr><td>${escapeHtml(e.title)}</td><td>${escapeHtml(e.category)}</td><td>${money(e.amount)}</td><td>${escapeHtml(e.comment || "—")}</td><td>${formatDateTime(e.createdAt)}</td></tr>`).join("") || `<tr><td colspan="5">Расходов пока нет</td></tr>`}</tbody></table></div></section>`;
 }
 
 function renderLog() {
-  const logs = [
-    ["14:42:18", "Продажа", "Мади Сейдахмет", "Проведена продажа #0428-018 на 148 000 ₸", "info"],
-    ["14:42:17", "Склад", "Система", "Остаток Baccarat Rouge 540 изменён: 9 → 8", ""],
-    ["13:10:04", "Расход", "Айгерим Нурланова", "Добавлен расход «Курьерские расходы» на 23 500 ₸", "warning"],
-    ["11:24:31", "Пользователь", "Айгерим Нурланова", "Подтверждена регистрация Алины Ким", ""],
-    ["10:08:02", "Безопасность", "Система", "Попытка входа отключённого пользователя: erlan.r", "danger"],
-    ["09:04:12", "Касса", "Айгерим Нурланова", "Открыта кассовая смена №0428, начальный остаток 125 000 ₸", "info"],
-    ["08:52:43", "Авторизация", "Айгерим Нурланова", "Успешный вход в систему", ""],
-  ];
   return `
-    <div class="page-head">
-      <div><h1 class="page-title">Журнал действий</h1><p class="page-subtitle">Неизменяемая история ключевых операций и событий безопасности.</p></div>
-      <div class="page-actions"><button class="btn btn-secondary" data-action="export">${icon("download", 15)} Скачать CSV</button></div>
-    </div>
-    <div class="card">
-      <div class="card-head"><div style="display:flex;gap:10px;flex:1"><div class="search-field" style="max-width:330px;flex:1">${icon("search", 15)}<input placeholder="Поиск по событиям…" /></div><select class="select"><option>Все типы</option><option>Продажи</option><option>Склад</option><option>Безопасность</option></select></div><span class="status neutral">Сегодня · 128 событий</span></div>
-      <div class="table-scroll"><table class="data-table"><thead><tr><th>Время</th><th>Тип</th><th>Пользователь</th><th>Действие</th><th>IP-адрес</th></tr></thead><tbody>
-        ${logs.map(([time, type, user, action, status]) => `<tr><td>${time}</td><td><span class="status ${status}">${type}</span></td><td>${user}</td><td>${action}</td><td>10.24.8.${Math.floor(Math.random() * 80 + 10)}</td></tr>`).join("")}
-      </tbody></table></div>
-    </div>`;
+    <div class="page-head"><div><h1 class="page-title">Журнал действий</h1><p class="page-subtitle">Audit log формируется backend-сервисами.</p></div><div class="page-actions"><button class="btn btn-secondary" data-action="refresh-admin">${icon("download", 15)} Обновить</button></div></div>
+    <section class="panel"><div class="table-scroll"><table><thead><tr><th>Дата</th><th>Пользователь</th><th>Действие</th><th>Сущность</th><th>Детали</th></tr></thead><tbody>${state.auditLog.map((l) => `<tr><td>${formatDateTime(l.createdAt)}</td><td>${l.actorUserId || "system"}</td><td>${escapeHtml(l.action)}</td><td>${escapeHtml(l.entityType || "—")} ${l.entityId ? `#${l.entityId}` : ""}</td><td>${escapeHtml(l.details || "—")}</td></tr>`).join("") || `<tr><td colspan="5">Действий пока нет</td></tr>`}</tbody></table></div></section>`;
 }
 
 function renderSettings() {
   return `
-    <div class="page-head"><div><h1 class="page-title">Настройки</h1><p class="page-subtitle">Параметры компании, уведомлений и интеграции с Telegram.</p></div><div class="page-actions"><button class="btn btn-primary" data-action="save-settings">${icon("check", 15)} Сохранить</button></div></div>
-    <div class="profile-layout">
-      <div class="card form-card">
-        <div class="form-section"><h3>Telegram Bot</h3><p>Канал регистрации и системных уведомлений</p>
-          <div class="setting-row"><span class="quick-icon">${icon("telegram", 18)}</span><div class="setting-copy"><strong>@bay_parfume_bot</strong><span>Подключён · работает штатно</span></div><span class="status">Онлайн</span></div>
-        </div>
-        <div class="form-section"><h3>Уведомления</h3><p>Какие события отправлять администраторам</p>
-          <div class="settings-list">
-            ${[
-              ["Новая регистрация", "Заявка от пользователя Telegram", true],
-              ["Закрытие кассы", "Итог смены и расхождения", true],
-              ["Низкий остаток", "Когда остаётся 3 флакона", true],
-              ["Новый расход", "Каждая новая операция", true],
-              ["Вход пользователя", "Успешные авторизации", false],
-            ]
-              .map(([t, s, on]) => `<div class="setting-row"><div class="setting-copy"><strong>${t}</strong><span>${s}</span></div><button class="switch ${on ? "on" : ""}" data-action="toggle-switch"></button></div>`)
-              .join("")}
-          </div>
-        </div>
-      </div>
-      <div class="card form-card">
-        <div class="form-section"><h3>Данные компании</h3><p>Используются в отчётах и кассовых документах</p><div class="form-grid">
-          <div class="field"><label>Название</label><input value="BAY Parfume" /></div>
-          <div class="field"><label>БИН</label><input value="240640012345" /></div>
-          <div class="field full"><label>Адрес бутика</label><input value="г. Алматы, пр. Достык, 87" /></div>
-          <div class="field"><label>Телефон</label><input value="+7 727 354 08 08" /></div>
-          <div class="field"><label>Email</label><input value="office@bayparfume.kz" /></div>
-        </div></div>
-        <div class="form-section"><h3>Правила склада</h3><p>Автоматические действия и пороговые значения</p><div class="form-grid">
-          <div class="field"><label>Низкий остаток, шт.</label><input type="number" value="3" /></div>
-          <div class="field"><label>Валюта</label><select><option>Казахстанский тенге (₸)</option></select></div>
-        </div></div>
-      </div>
-    </div>`;
+    <div class="page-head"><div><h1 class="page-title">Настройки</h1><p class="page-subtitle">Секреты не должны попадать в репозиторий. Используйте .env.example как шаблон.</p></div></div>
+    <section class="panel"><div class="setting-row"><div class="setting-copy"><strong>Telegram Bot</strong><span>Уведомления отправляются backend-сервисом, если задан TELEGRAM_BOT_TOKEN.</span></div><span class="status">backend</span></div><div class="setting-row"><div class="setting-copy"><strong>JWT</strong><span>Access token хранится в localStorage и передаётся в Authorization Bearer.</span></div><span class="status">active</span></div></section>`;
 }
 
 function renderProfile() {
-  return `
-    <div class="page-head"><div><h1 class="page-title">Личный кабинет</h1><p class="page-subtitle">Ваши данные, безопасность и персональные уведомления.</p></div></div>
-    <div class="profile-layout">
-      <aside class="card profile-card">
-        <div class="profile-avatar">АН</div><h2>Айгерим Нурланова</h2><p>@aigerim.n</p><span class="profile-role">${state.role}</span>
-        <div class="profile-meta">
-          <div class="profile-meta-row">${icon("phone", 14)} +7 701 245 18 04</div>
-          <div class="profile-meta-row">${icon("mail", 14)} aigerim@bayparfume.kz</div>
-          <div class="profile-meta-row">${icon("telegram", 14)} Telegram подключён</div>
-          <div class="profile-meta-row">${icon("clock", 14)} В системе с 12.02.2026</div>
-        </div>
-        <button class="btn btn-danger" style="width:100%;margin-top:12px" data-action="logout">${icon("logout", 14)} Выйти из системы</button>
-      </aside>
-      <section class="card form-card">
-        <div class="form-section"><h3>Личные данные</h3><p>Основная информация профиля</p><div class="form-grid">
-          <div class="field"><label>Имя</label><input value="Айгерим" /></div><div class="field"><label>Фамилия</label><input value="Нурланова" /></div>
-          <div class="field"><label>Телефон</label><input value="+7 701 245 18 04" /></div><div class="field"><label>Email</label><input value="aigerim@bayparfume.kz" /></div>
-        </div><div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn btn-primary" data-action="save-profile">Сохранить изменения</button></div></div>
-        <div class="form-section"><h3>Безопасность</h3><p>Управление паролем и активными сессиями</p>
-          <div class="setting-row"><span class="quick-icon">${icon("lock", 17)}</span><div class="setting-copy"><strong>Пароль</strong><span>Последнее изменение 16 мая 2026</span></div><button class="btn btn-secondary btn-sm" data-action="change-password">Изменить</button></div>
-          <div class="setting-row" style="margin-top:9px"><span class="quick-icon">${icon("telegram", 17)}</span><div class="setting-copy"><strong>Уведомления в Telegram</strong><span>Подключены для важных событий</span></div><button class="switch on" data-action="toggle-switch"></button></div>
-        </div>
-      </section>
-    </div>`;
+  return `<div class="page-head"><div><h1 class="page-title">Личный кабинет</h1><p class="page-subtitle">Данные текущей сессии.</p></div></div><section class="panel profile-panel"><div class="profile-hero"><div class="avatar xl">${initials(state.user?.fullName)}</div><div><h2>${escapeHtml(state.user?.fullName || "Пользователь")}</h2><p>${roleTitle(state.user?.role)}</p></div></div><button class="btn btn-danger" data-action="logout">${icon("logout", 14)} Выйти из системы</button></section>`;
 }
 
 function renderNotifications() {
-  return `<div class="notifications-panel">
-    <div class="notifications-head"><strong>Уведомления</strong><button class="btn btn-ghost btn-sm" data-action="read-all">Прочитать все</button></div>
-    ${[
-      ["users", "Новая заявка на регистрацию", "Данияр Сулейменов · 3 мин", true],
-      ["alert", "Низкий остаток", "Santal 33 · осталось 2 шт.", true],
-      ["expense", "Добавлен новый расход", "23 500 ₸ · Мади С.", false],
-      ["cash", "Касса открыта", "Смена №0428 · сегодня, 09:04", false],
-    ]
-      .map(([ico, t, s, unread]) => `<div class="notification-item ${unread ? "unread" : ""}"><div class="activity-icon">${icon(ico, 14)}</div><div class="activity-copy"><strong>${t}</strong><span>${s}</span></div></div>`)
-      .join("")}
-  </div>`;
+  return `<aside class="notifications-panel"><div class="notifications-head"><strong>Уведомления</strong><button class="btn btn-ghost btn-sm" data-action="read-all">Закрыть</button></div>${state.requests.length ? state.requests.slice(0, 5).map((r) => `<div class="notification-item"><span>${icon("telegram", 16)}</span><div><strong>Новая заявка</strong><p>${escapeHtml(r.fullName)} · ${r.requestedRole}</p></div></div>`).join("") : `<div class="notification-item"><span>${icon("check", 16)}</span><div><strong>Нет новых уведомлений</strong><p>Backend не прислал активных заявок.</p></div></div>`}</aside>`;
+}
+
+function renderEmptySearch(title = "Ничего не найдено", text = "Попробуйте изменить запрос.") {
+  return `<div class="empty-state"><div class="empty-icon">${icon("search", 28)}</div><strong>${title}</strong><p>${text}</p></div>`;
 }
 
 function showModal(content, size = "") {
@@ -710,73 +611,73 @@ function closeModal() {
 }
 
 function showProductDetail(id) {
-  const p = products.find((item) => item.id === id);
+  const p = state.perfumes.find((item) => item.id === id);
   if (!p) return;
   showModal(`
-    <div class="modal-head"><div><h2>Карточка парфюма</h2><p>${p.sku}</p></div><button class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
-    <div class="modal-body"><div class="product-detail">
-      <div class="detail-visual" style="--visual-bg:${p.bg}"><div class="bottle" style="--bottle-color:${p.bottle};--cap-color:${p.cap}"></div></div>
-      <div class="detail-info"><div class="product-brand">${p.brand}</div><h3>${p.name}</h3><span class="status ${p.stock <= 3 ? "danger" : ""}">${p.stock <= 3 ? "Низкий остаток" : "В наличии"}</span><p>${p.notes}. Оригинальная парфюмерная вода в фирменной упаковке.</p>
-        <div class="detail-grid"><div class="detail-cell"><span>Объём</span><strong>${p.volume}</strong></div><div class="detail-cell"><span>Категория</span><strong>${p.category}</strong></div><div class="detail-cell"><span>Остаток</span><strong>${p.stock} шт.</strong></div><div class="detail-cell"><span>Цена</span><strong>${money(p.price)}</strong></div></div>
-      </div>
-    </div></div>
-    <div class="modal-foot">${state.role === "ADMIN" ? `<button class="btn btn-secondary" data-action="edit-product">${icon("edit", 14)} Редактировать</button>` : ""}<button class="btn btn-primary" data-action="modal-add-to-cart" data-id="${p.id}">${icon("cart", 14)} Добавить в чек</button></div>
-  `);
+    <div class="modal-head"><div><h2>Карточка парфюма</h2><p>${escapeHtml(p.sku)}</p></div><button class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
+    <div class="modal-body product-detail"><div class="product-visual" style="--visual-bg:${p.bg}"><div class="bottle" style="--bottle-color:${p.bottle};--cap-color:${p.cap}"></div></div><div class="detail-info"><span class="product-brand">${escapeHtml(p.brand)}</span><h3>${escapeHtml(p.name)}</h3><p>${escapeHtml(p.notes)}</p><div class="inventory-specs"><span>Объём</span><strong>${escapeHtml(p.volume)}</strong><span>Цена</span><strong>${money(p.price)}</strong><span>Себестоимость</span><strong>${money(p.cost)}</strong><span>Остаток</span><strong>${p.stock} шт.</strong><span>Мин. остаток</span><strong>${p.minStock} шт.</strong><span>Статус</span><strong>${statusTitle(p.status)}</strong></div></div></div>
+    <div class="modal-foot">${isAdmin() ? `<button class="btn btn-secondary" data-action="edit-product" data-id="${p.id}">${icon("edit", 14)} Редактировать</button><button class="btn btn-secondary" data-action="adjust-stock" data-id="${p.id}">${icon("warehouse", 14)} Остаток</button>` : ""}<button class="btn btn-primary" data-action="modal-add-to-cart" data-id="${p.id}">${icon("cart", 14)} Добавить в чек</button></div>
+  `, "lg");
 }
 
-function showProductForm() {
+function showProductForm(product = null) {
+  const editing = Boolean(product);
   showModal(`
-    <form id="product-form">
-      <div class="modal-head"><div><h2>Новый парфюм</h2><p>Создание карточки товара на складе</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
-      <div class="modal-body"><div class="form-grid">
-        <div class="field"><label>Бренд</label><input name="brand" required placeholder="Например, Byredo" /></div>
-        <div class="field"><label>Название</label><input name="name" required placeholder="Название аромата" /></div>
-        <div class="field"><label>Объём</label><input name="volume" required placeholder="100 мл" /></div>
-        <div class="field"><label>Категория</label><select name="category"><option>Унисекс</option><option>Женский</option><option>Мужской</option></select></div>
-        <div class="field"><label>Закупочная цена</label><input name="cost" type="number" required placeholder="0" /></div>
-        <div class="field"><label>Цена продажи</label><input name="price" type="number" required placeholder="0" /></div>
-        <div class="field"><label>Начальный остаток</label><input name="stock" type="number" required value="1" min="0" /></div>
-        <div class="field"><label>SKU</label><input name="sku" required placeholder="BRAND-NAME-100" /></div>
-        <div class="field full"><label>Ноты и описание</label><textarea name="notes" placeholder="Верхние ноты, сердце, база…"></textarea></div>
-      </div></div>
-      <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Отмена</button><button class="btn btn-primary" type="submit">${icon("plus", 14)} Добавить на склад</button></div>
-    </form>`);
+    <form id="product-form" data-id="${product?.id || ""}">
+      <div class="modal-head"><div><h2>${editing ? "Редактировать парфюм" : "Новый парфюм"}</h2><p>${editing ? "Изменения сохраняются через PATCH /api/perfumes/{id}" : "Создание через POST /api/perfumes"}</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
+      <div class="modal-body form-grid">
+        <label>Бренд<input class="input" name="brand" required value="${escapeHtml(product?.brand || "")}"></label>
+        <label>Название<input class="input" name="name" required value="${escapeHtml(product?.name || "")}"></label>
+        <label>Объём, мл<input class="input" name="volumeMl" type="number" min="1" required value="${product?.volumeMl || 50}"></label>
+        <label>SKU<input class="input" name="sku" required value="${escapeHtml(product?.sku || "")}"></label>
+        <label>Закупочная цена<input class="input" name="purchasePrice" type="number" min="0" step="0.01" required value="${product?.cost || 0}"></label>
+        <label>Цена продажи<input class="input" name="salePrice" type="number" min="0" step="0.01" required value="${product?.price || 0}"></label>
+        <label>Остаток<input class="input" name="stockQuantity" type="number" min="0" required value="${product?.stock || 0}"></label>
+        <label>Минимальный остаток<input class="input" name="minStockQuantity" type="number" min="0" required value="${product?.minStock || 1}"></label>
+      </div>
+      <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Отмена</button><button class="btn btn-primary" type="submit">${icon("check", 14)} ${editing ? "Сохранить" : "Добавить"}</button></div>
+    </form>
+  `, "lg");
+}
+
+function showStockForm(product) {
+  if (!product) return;
+  showModal(`
+    <form id="stock-form" data-id="${product.id}">
+      <div class="modal-head"><div><h2>Корректировка остатка</h2><p>${escapeHtml(product.name)} · сейчас ${product.stock} шт.</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
+      <div class="modal-body form-grid"><label>Изменение<input class="input" name="delta" type="number" required placeholder="Например 5 или -1"></label><label>Причина<input class="input" name="reason" placeholder="Приход, списание, инвентаризация"></label></div>
+      <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Отмена</button><button class="btn btn-primary" type="submit">${icon("check", 14)} Обновить остаток</button></div>
+    </form>
+  `, "sm");
 }
 
 function showExpenseForm() {
   showModal(`
     <form id="expense-form">
-      <div class="modal-head"><div><h2>Новый расход</h2><p>Операция будет записана в журнал действий</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
-      <div class="modal-body"><div class="form-grid">
-        <div class="field"><label>Категория</label><select name="category"><option>Закупка</option><option>Упаковка</option><option>Доставка</option><option>Аренда</option><option>Маркетинг</option><option>Другое</option></select></div>
-        <div class="field"><label>Сумма</label><input name="amount" type="number" required placeholder="0" /></div>
-        <div class="field full"><label>Комментарий</label><textarea name="comment" required placeholder="За что произведена оплата?"></textarea></div>
-      </div></div>
-      <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Отмена</button><button class="btn btn-primary" type="submit">${icon("check", 14)} Сохранить расход</button></div>
-    </form>`, "sm");
+      <div class="modal-head"><div><h2>Новый расход</h2><p>Расход сохранится в БД и попадёт в отчёт.</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
+      <div class="modal-body form-grid"><label>Название<input class="input" name="title" required placeholder="Например: Аренда"></label><label>Категория<input class="input" name="category" required placeholder="Аренда, упаковка, доставка"></label><label>Сумма<input class="input" name="amount" type="number" min="0.01" step="0.01" required></label><label>Комментарий<input class="input" name="comment" placeholder="Детали расхода"></label></div>
+      <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Отмена</button><button class="btn btn-primary" type="submit">${icon("check", 14)} Сохранить</button></div>
+    </form>
+  `, "lg");
 }
 
 function showShiftModal() {
-  const isOpen = state.shiftOpen;
+  const open = state.currentShift?.status === "OPEN";
   showModal(`
-    <div class="modal-head"><div><h2>${isOpen ? "Закрытие кассы" : "Открытие кассы"}</h2><p>${isOpen ? "Смена №0428 · открыта в 09:04" : "Начало новой кассовой смены"}</p></div><button class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
-    <div class="modal-body">
-      ${
-        isOpen
-          ? `<div class="stats-grid" style="grid-template-columns:repeat(2,1fr);margin:0"><div class="worker-stat"><span>Продаж</span><strong>18 чеков</strong></div><div class="worker-stat"><span>Выручка</span><strong>1 284 000 ₸</strong></div><div class="worker-stat"><span>Наличные</span><strong>352 000 ₸</strong></div><div class="worker-stat"><span>Карта</span><strong>932 000 ₸</strong></div></div><div class="field" style="margin-top:16px"><label>Фактически в кассе</label><input id="cash-close-amount" type="number" value="477000" /></div>`
-          : `<div class="field"><label>Начальный остаток в кассе</label><input id="cash-open-amount" type="number" value="125000" /></div>`
-      }
-    </div>
-    <div class="modal-foot"><button class="btn btn-secondary" data-action="close-modal">Отмена</button><button class="btn ${isOpen ? "btn-danger" : "btn-primary"}" data-action="confirm-shift">${icon(isOpen ? "lock" : "unlock", 14)} ${isOpen ? "Закрыть смену" : "Открыть смену"}</button></div>
+    <form id="shift-form" data-open="${open}">
+      <div class="modal-head"><div><h2>${open ? "Закрытие кассы" : "Открытие кассы"}</h2><p>${open ? `Смена #${state.currentShift.id}` : "Начало новой кассовой смены"}</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
+      <div class="modal-body form-grid"><label>${open ? "Фактическая сумма в кассе" : "Сумма на старте"}<input class="input" name="cash" type="number" min="0" step="0.01" required value="0"></label>${open ? `<label>Комментарий<input class="input" name="comment" placeholder="Комментарий к закрытию"></label>` : ""}</div>
+      <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Отмена</button><button class="btn ${open ? "btn-danger" : "btn-primary"}" type="submit">${icon(open ? "lock" : "unlock", 14)} ${open ? "Закрыть" : "Открыть"}</button></div>
+    </form>
   `, "sm");
 }
 
-function showToast(title, text = "Изменения сохранены") {
+function showToast(title, text = "") {
   const root = document.getElementById("toast-root");
   if (!root.querySelector(".toast-stack")) root.innerHTML = '<div class="toast-stack"></div>';
   const toast = document.createElement("div");
   toast.className = "toast";
-  toast.innerHTML = `<div class="toast-icon">${icon("check", 16)}</div><div class="toast-copy"><strong>${title}</strong><span>${text}</span></div><button class="toast-close">${icon("x", 13)}</button>`;
+  toast.innerHTML = `<span class="toast-icon">${icon("sparkles", 16)}</span><div class="toast-copy"><strong>${escapeHtml(title)}</strong>${text ? `<span>${escapeHtml(text)}</span>` : ""}</div><button class="toast-close">${icon("x", 12)}</button>`;
   root.querySelector(".toast-stack").appendChild(toast);
   toast.querySelector(".toast-close").addEventListener("click", () => toast.remove());
   setTimeout(() => {
@@ -787,12 +688,12 @@ function showToast(title, text = "Изменения сохранены") {
 }
 
 function addToCart(id) {
-  if (!state.shiftOpen) {
+  if (!state.currentShift?.id || state.currentShift.status !== "OPEN") {
     showToast("Касса закрыта", "Откройте кассовую смену перед продажей");
     return;
   }
-  const product = products.find((p) => p.id === id);
-  if (!product || product.stock <= 0) return;
+  const product = state.perfumes.find((p) => p.id === id);
+  if (!product || product.stock <= 0 || product.status !== "ACTIVE") return;
   const existing = state.cart.find((item) => item.id === id);
   if (existing) {
     if (existing.qty < product.stock) existing.qty += 1;
@@ -804,7 +705,7 @@ function addToCart(id) {
 
 document.addEventListener("click", (event) => {
   const pageButton = event.target.closest("[data-page]");
-  if (pageButton) {
+  if (pageButton && isAuthenticated()) {
     state.page = pageButton.dataset.page;
     state.sidebarOpen = false;
     state.notificationsOpen = false;
@@ -815,7 +716,7 @@ document.addEventListener("click", (event) => {
 
   const paymentButton = event.target.closest("[data-payment]");
   if (paymentButton) {
-    state.payment = paymentButton.dataset.payment;
+    state.payment = normalizePayment(paymentButton.dataset.payment);
     render();
     return;
   }
@@ -847,41 +748,19 @@ document.addEventListener("click", (event) => {
   const id = Number(actionEl.dataset.id);
 
   switch (action) {
-    case "toggle-sidebar":
-      state.sidebarOpen = !state.sidebarOpen;
-      render();
-      break;
-    case "close-sidebar":
-      state.sidebarOpen = false;
-      render();
-      break;
-    case "toggle-role":
-      state.role = state.role === "ADMIN" ? "TRADER" : "ADMIN";
-      if (state.role === "TRADER" && ["admin", "reports", "workers", "expenses", "log", "settings"].includes(state.page)) state.page = "cash";
-      render();
-      showToast(`Режим ${state.role}`, state.role === "ADMIN" ? "Доступны административные разделы" : "Показан интерфейс продавца");
-      break;
-    case "notifications":
-      state.notificationsOpen = !state.notificationsOpen;
-      render();
-      break;
-    case "read-all":
-      state.notificationsOpen = false;
-      render();
-      showToast("Уведомления прочитаны");
-      break;
-    case "help":
-      showToast("Центр помощи", "В демо-версии все действия безопасны");
-      break;
+    case "toggle-sidebar": state.sidebarOpen = !state.sidebarOpen; render(); break;
+    case "close-sidebar": state.sidebarOpen = false; render(); break;
+    case "notifications": state.notificationsOpen = !state.notificationsOpen; render(); break;
+    case "read-all": state.notificationsOpen = false; render(); break;
+    case "refresh": run(loadWorkspace, "Данные обновлены"); break;
+    case "refresh-admin": run(() => loadAdminData(false), "Админ-данные обновлены"); break;
+    case "refresh-report": run(() => loadReport(false), "Отчёт обновлён"); break;
     case "add-to-cart":
-    case "modal-add-to-cart":
-      closeModal();
-      addToCart(id);
-      break;
+    case "modal-add-to-cart": closeModal(); addToCart(id); break;
     case "increase-qty": {
       const item = state.cart.find((x) => x.id === id);
-      const product = products.find((x) => x.id === id);
-      if (item && item.qty < product.stock) item.qty += 1;
+      const product = state.perfumes.find((x) => x.id === id);
+      if (item && product && item.qty < product.stock) item.qty += 1;
       render();
       break;
     }
@@ -892,138 +771,133 @@ document.addEventListener("click", (event) => {
       render();
       break;
     }
-    case "checkout": {
-      if (!state.cart.length) break;
-      const total = state.cart.reduce((sum, item) => sum + item.price * item.qty, 0);
-      state.cart.forEach((item) => {
-        const product = products.find((p) => p.id === item.id);
-        product.stock -= item.qty;
+    case "checkout": run(async () => {
+      const response = await apiClient.post("/sales", {
+        shiftId: state.currentShift.id,
+        paymentMethod: state.payment,
+        items: state.cart.map((item) => ({ perfumeId: item.id, quantity: item.qty }))
       });
       state.cart = [];
-      render();
-      showToast("Продажа проведена", `${money(total)} · остатки обновлены`);
-      break;
-    }
-    case "toggle-shift":
-      showShiftModal();
-      break;
-    case "confirm-shift":
-      state.shiftOpen = !state.shiftOpen;
-      closeModal();
-      render();
-      showToast(state.shiftOpen ? "Касса открыта" : "Касса закрыта", state.shiftOpen ? "Можно начинать продажи" : "Отчёт отправлен ADMIN в Telegram");
-      break;
-    case "shift-report":
-      state.page = "reports";
-      render();
-      break;
-    case "product-detail":
-      showProductDetail(id);
-      break;
-    case "add-product":
-    case "edit-product":
-      showProductForm();
-      break;
-    case "add-expense":
-      showExpenseForm();
-      break;
-    case "approve-user":
-    case "reject-user": {
-      const user = state.requests.find((r) => r.id === id);
-      state.requests = state.requests.filter((r) => r.id !== id);
-      render();
-      showToast(action === "approve-user" ? "Пользователь подтверждён" : "Заявка отклонена", `${user?.name || "Пользователь"} получит уведомление в Telegram`);
-      break;
-    }
-    case "toggle-worker":
-      showToast("Статус изменён", "Пользователь получит уведомление в Telegram");
-      break;
-    case "toggle-switch":
-      actionEl.classList.toggle("on");
-      break;
-    case "export":
-      showToast("Экспорт подготовлен", "Файл будет доступен в разделе загрузок");
-      break;
-    case "invite":
-      showToast("Ссылка создана", "Приглашение можно отправить в Telegram");
-      break;
-    case "save-settings":
-    case "save-profile":
-      showToast("Изменения сохранены");
-      break;
-    case "change-password":
-      showToast("Ссылка отправлена", "Проверьте сообщения от Telegram Bot");
-      break;
-    case "logout":
-      showToast("Демо-режим", "Выход отключён в интерактивном прототипе");
-      break;
-    case "close-modal":
-      closeModal();
-      break;
+      await loadWorkspace();
+      showToast("Продажа проведена", `${money(response.totalAmount)} · остатки обновлены в БД`);
+    }); break;
+    case "toggle-shift": showShiftModal(); break;
+    case "product-detail": showProductDetail(id); break;
+    case "add-product": showProductForm(); break;
+    case "edit-product": showProductForm(state.perfumes.find((p) => p.id === id)); break;
+    case "adjust-stock": showStockForm(state.perfumes.find((p) => p.id === id)); break;
+    case "add-expense": showExpenseForm(); break;
+    case "approve-user": run(async () => { await apiClient.post(`/admin/registrations/${id}/approve`, { adminComment: "Подтверждено из web-админки" }); await loadAdminData(false); showToast("Пользователь подтверждён", "Ссылка на пароль отправлена через Telegram"); }); break;
+    case "reject-user": run(async () => { await apiClient.post(`/admin/registrations/${id}/reject`, { adminComment: "Отклонено из web-админки" }); await loadAdminData(false); showToast("Заявка отклонена", "Пользователь получит уведомление в Telegram"); }); break;
+    case "toggle-worker": run(async () => { await apiClient.patch(`/admin/workers/${id}/status`, { status: actionEl.dataset.status, reason: "Изменено ADMIN из web-интерфейса" }); await loadAdminData(false); showToast("Статус сотрудника обновлён"); }); break;
+    case "logout": logout(); break;
+    case "close-modal": closeModal(); break;
   }
 });
 
 document.addEventListener("input", (event) => {
   if (event.target.id === "product-search") {
-    const cursor = event.target.selectionStart;
     state.productQuery = event.target.value;
     render();
     const input = document.getElementById("product-search");
-    input.focus();
-    input.setSelectionRange(cursor, cursor);
+    input?.focus();
   }
   if (event.target.id === "inventory-search") {
-    const cursor = event.target.selectionStart;
     state.inventoryQuery = event.target.value;
     render();
     const input = document.getElementById("inventory-search");
-    input.focus();
-    input.setSelectionRange(cursor, cursor);
+    input?.focus();
   }
 });
 
 document.addEventListener("submit", (event) => {
   event.preventDefault();
-  if (event.target.id === "product-form") {
-    const data = new FormData(event.target);
-    const palette = [
-      ["#e5ddd5", "#b68b70", "#3c3430"],
-      ["#e8dadd", "#925361", "#514245"],
-      ["#dde7e1", "#73917e", "#343b36"],
-    ][products.length % 3];
-    products.push({
-      id: Date.now(),
+  const form = event.target;
+  const data = new FormData(form);
+
+  if (form.id === "login-form") {
+    run(async () => {
+      const auth = await apiClient.post("/auth/login", { email: data.get("email"), password: data.get("password") });
+      authStorage.save(auth);
+      state.token = auth.accessToken;
+      state.user = { fullName: auth.fullName, role: auth.role };
+      await loadWorkspace();
+      showToast("Вход выполнен", `${auth.fullName} · ${auth.role}`);
+    });
+  }
+
+  if (form.id === "password-setup-form") {
+    const password = data.get("password");
+    if (password !== data.get("passwordRepeat")) {
+      showToast("Пароли не совпадают");
+      return;
+    }
+    run(async () => {
+      await apiClient.post("/auth/password/setup", { token: data.get("token"), password });
+      window.history.replaceState({}, "", "/");
+      showToast("Пароль сохранён", "Теперь можно войти в web-приложение");
+      render();
+    });
+  }
+
+  if (form.id === "product-form") {
+    const body = {
       brand: data.get("brand"),
       name: data.get("name"),
-      volume: data.get("volume"),
-      category: data.get("category"),
-      cost: Number(data.get("cost")),
-      price: Number(data.get("price")),
-      stock: Number(data.get("stock")),
+      volumeMl: Number(data.get("volumeMl")),
       sku: data.get("sku"),
-      notes: data.get("notes") || "Парфюмерная композиция",
-      bg: palette[0],
-      bottle: palette[1],
-      cap: palette[2],
+      purchasePrice: Number(data.get("purchasePrice")),
+      salePrice: Number(data.get("salePrice")),
+      stockQuantity: Number(data.get("stockQuantity")),
+      minStockQuantity: Number(data.get("minStockQuantity")),
+    };
+    const productId = form.dataset.id;
+    run(async () => {
+      if (productId) await apiClient.patch(`/perfumes/${productId}`, body);
+      else await apiClient.post("/perfumes", body);
+      closeModal();
+      await loadWorkspace();
+      showToast(productId ? "Парфюм обновлён" : "Парфюм добавлен", "Склад синхронизирован с backend");
     });
-    closeModal();
-    render();
-    showToast("Парфюм добавлен", "Карточка появилась на складе");
   }
-  if (event.target.id === "expense-form") {
-    const data = new FormData(event.target);
-    state.expenses.unshift({
-      id: Date.now(),
-      category: data.get("category"),
-      comment: data.get("comment"),
-      amount: Number(data.get("amount")),
-      author: "Айгерим Н.",
-      date: "25 июн, 15:46",
+
+  if (form.id === "stock-form") {
+    run(async () => {
+      await apiClient.post(`/perfumes/${form.dataset.id}/stock-adjustments`, { delta: Number(data.get("delta")), reason: data.get("reason") || "Ручная корректировка" });
+      closeModal();
+      await loadWorkspace();
+      showToast("Остаток обновлён");
     });
-    closeModal();
-    render();
-    showToast("Расход добавлен", "ADMIN получили уведомление в Telegram");
+  }
+
+  if (form.id === "expense-form") {
+    run(async () => {
+      await apiClient.post("/expenses", {
+        title: data.get("title"),
+        category: data.get("category"),
+        amount: Number(data.get("amount")),
+        comment: data.get("comment")
+      });
+      closeModal();
+      await loadWorkspace();
+      showToast("Расход добавлен", "Он попадёт в отчёт дня");
+    });
+  }
+
+  if (form.id === "shift-form") {
+    const open = form.dataset.open === "true";
+    run(async () => {
+      if (open) {
+        await apiClient.post(`/cash-shifts/${state.currentShift.id}/close`, { closingCash: Number(data.get("cash")), comment: data.get("comment") });
+      } else {
+        await apiClient.post("/cash-shifts/open", { openingCash: Number(data.get("cash")) });
+      }
+      closeModal();
+      await loadWorkspace();
+      showToast(open ? "Касса закрыта" : "Касса открыта", open ? "ADMIN получит Telegram-уведомление" : "Можно начинать продажи");
+    });
   }
 });
 
 render();
+loadWorkspace();

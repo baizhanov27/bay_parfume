@@ -9,7 +9,6 @@ import java.util.List;
 
 public record SaleRequest(
         @NotNull Long shiftId,
-        Long traderId,
         @NotNull PaymentMethod paymentMethod,
         @Valid @NotEmpty List<SaleItemRequest> items
 ) {

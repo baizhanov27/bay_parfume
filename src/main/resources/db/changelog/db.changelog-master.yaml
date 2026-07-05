@@ -195,3 +195,72 @@ databaseChangeLog:
             indexName: idx_audit_log_created_at
             columns:
               - column: { name: created_at }
+  - changeSet:
+      id: 003-stock-movements-and-profit-reporting
+      author: codex
+      changes:
+        - addColumn:
+            tableName: sale_items
+            columns:
+              - column:
+                  name: purchase_price_at_sale
+                  type: "NUMERIC(14, 2)"
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+        - createTable:
+            tableName: stock_movements
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true } }
+              - column: { name: perfume_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: delta, type: INT, constraints: { nullable: false } }
+              - column: { name: reason, type: VARCHAR(240), constraints: { nullable: false } }
+              - column: { name: source_type, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: source_id, type: BIGINT }
+              - column: { name: created_by_user_id, type: BIGINT }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - addForeignKeyConstraint:
+            baseTableName: stock_movements
+            baseColumnNames: perfume_id
+            referencedTableName: perfumes
+            referencedColumnNames: id
+            constraintName: fk_stock_movements_perfume
+        - addForeignKeyConstraint:
+            baseTableName: stock_movements
+            baseColumnNames: created_by_user_id
+            referencedTableName: users
+            referencedColumnNames: id
+            constraintName: fk_stock_movements_created_by_user
+        - sql:
+            dbms: postgresql
+            sql: |
+              ALTER TABLE sale_items ADD CONSTRAINT chk_sale_items_purchase_price_non_negative CHECK (purchase_price_at_sale >= 0);
+              ALTER TABLE stock_movements ADD CONSTRAINT chk_stock_movements_delta_not_zero CHECK (delta <> 0);
+              CREATE UNIQUE INDEX IF NOT EXISTS uk_one_open_cash_shift ON cash_shifts (status) WHERE status = 'OPEN';
+        - createIndex:
+            tableName: stock_movements
+            indexName: idx_stock_movements_perfume_created_at
+            columns:
+              - column: { name: perfume_id }
+              - column: { name: created_at }
+  - changeSet:
+      id: 004-telegram-registration-sessions
+      author: codex
+      changes:
+        - createTable:
+            tableName: telegram_registration_sessions
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true } }
+              - column: { name: chat_id, type: VARCHAR(64), constraints: { nullable: false, unique: true } }
+              - column: { name: step, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: full_name, type: VARCHAR(160) }
+              - column: { name: phone, type: VARCHAR(40) }
+              - column: { name: email, type: VARCHAR(160) }
+              - column: { name: requested_role, type: VARCHAR(32) }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - createIndex:
+            tableName: telegram_registration_sessions
+            indexName: idx_telegram_registration_sessions_chat_id
+            columns:
+              - column: { name: chat_id }

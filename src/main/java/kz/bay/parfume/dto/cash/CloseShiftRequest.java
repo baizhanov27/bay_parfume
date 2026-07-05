@@ -6,7 +6,6 @@ import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 
 public record CloseShiftRequest(
-        Long closedByUserId,
         @NotNull @DecimalMin("0.00") BigDecimal closingCash,
         String comment
 ) {

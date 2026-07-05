@@ -36,7 +36,7 @@ public class ExpenseService {
         if (request.amount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Сумма расхода должна быть больше нуля");
         }
-        Long actorId = SecurityUtils.currentUserIdOr(request.createdByUserId());
+        Long actorId = SecurityUtils.requireCurrentUserId();
 
         Expense expense = new Expense();
         expense.setTitle(request.title().trim());

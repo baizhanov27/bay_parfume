@@ -5,6 +5,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "app.telegram")
 public record TelegramProperties(
         String botToken,
-        String adminChatIds
+        String adminChatIds,
+        String registrationSecret
 ) {
+    public boolean registrationSecretEnabled() {
+        return registrationSecret != null && !registrationSecret.isBlank();
+    }
 }

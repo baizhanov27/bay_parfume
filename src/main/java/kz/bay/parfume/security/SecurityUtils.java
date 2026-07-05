@@ -1,5 +1,7 @@
 package kz.bay.parfume.security;
 
+import kz.bay.parfume.exception.ApiException;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -20,5 +22,11 @@ public final class SecurityUtils {
 
     public static Long currentUserIdOr(Long fallbackUserId) {
         return currentUser().map(AuthenticatedUser::id).orElse(fallbackUserId);
+    }
+
+    public static Long requireCurrentUserId() {
+        return currentUser()
+                .map(AuthenticatedUser::id)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Требуется авторизация"));
     }
 }

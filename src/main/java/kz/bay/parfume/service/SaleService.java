@@ -34,6 +34,7 @@ public class SaleService {
     private final PerfumeRepository perfumeRepository;
     private final TelegramBotService telegramBotService;
     private final AuditLogService auditLogService;
+    private final StockMovementService stockMovementService;
 
     @Transactional(readOnly = true)
     public List<SaleResponse> findAll() {
@@ -50,7 +51,7 @@ public class SaleService {
             throw new ApiException(HttpStatus.CONFLICT, "Продажу можно провести только в открытой смене");
         }
 
-        Long traderId = SecurityUtils.currentUserIdOr(request.traderId());
+        Long traderId = SecurityUtils.requireCurrentUserId();
         BigDecimal total = BigDecimal.ZERO;
 
         Sale sale = new Sale();
@@ -72,6 +73,7 @@ public class SaleService {
             }
 
             BigDecimal unitPrice = MoneyUtils.tenge(perfume.getSalePrice());
+            BigDecimal purchasePrice = MoneyUtils.tenge(perfume.getPurchasePrice());
             BigDecimal lineTotal = unitPrice.multiply(BigDecimal.valueOf(itemRequest.quantity()));
             total = total.add(lineTotal);
 
@@ -80,10 +82,12 @@ public class SaleService {
             item.setPerfumeId(perfume.getId());
             item.setQuantity(itemRequest.quantity());
             item.setUnitPrice(unitPrice);
+            item.setPurchasePriceAtSale(purchasePrice);
             saleItemRepository.save(item);
 
             perfume.setStockQuantity(perfume.getStockQuantity() - itemRequest.quantity());
             perfumeRepository.save(perfume);
+            stockMovementService.record(perfume.getId(), -itemRequest.quantity(), "Продажа", "SALE", savedSale.getId(), traderId);
 
             if (perfume.getStockQuantity() <= perfume.getMinStockQuantity()) {
                 telegramBotService.notifyAdmins("Низкий остаток после продажи: " + perfume.getBrand() + " " + perfume.getName() + " — " + perfume.getStockQuantity() + " шт.");

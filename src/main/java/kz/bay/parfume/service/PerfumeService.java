@@ -24,6 +24,7 @@ public class PerfumeService {
     private final PerfumeRepository perfumeRepository;
     private final AuditLogService auditLogService;
     private final TelegramBotService telegramBotService;
+    private final StockMovementService stockMovementService;
 
     @Transactional(readOnly = true)
     public List<PerfumeResponse> findAll() {
@@ -51,7 +52,11 @@ public class PerfumeService {
         perfume.setStatus(PerfumeStatus.ACTIVE);
         Perfume saved = perfumeRepository.save(perfume);
 
-        auditLogService.log(SecurityUtils.currentUserIdOr(null), "PERFUME_CREATED", "PERFUME", saved.getId(), saved.getBrand() + " " + saved.getName());
+        Long actorId = SecurityUtils.currentUserIdOr(null);
+        auditLogService.log(actorId, "PERFUME_CREATED", "PERFUME", saved.getId(), saved.getBrand() + " " + saved.getName());
+        if (saved.getStockQuantity() > 0) {
+            stockMovementService.record(saved.getId(), saved.getStockQuantity(), "Начальный остаток", "PERFUME", saved.getId(), actorId);
+        }
         notifyIfLowStock(saved);
         return toResponse(saved);
     }
@@ -67,10 +72,16 @@ public class PerfumeService {
                     throw new ApiException(HttpStatus.CONFLICT, "Парфюм с таким SKU уже существует");
                 });
 
+        int oldStock = perfume.getStockQuantity();
         applyRequest(perfume, request);
         Perfume saved = perfumeRepository.save(perfume);
 
-        auditLogService.log(SecurityUtils.currentUserIdOr(null), "PERFUME_UPDATED", "PERFUME", saved.getId(), saved.getBrand() + " " + saved.getName());
+        Long actorId = SecurityUtils.currentUserIdOr(null);
+        int stockDelta = saved.getStockQuantity() - oldStock;
+        if (stockDelta != 0) {
+            stockMovementService.record(saved.getId(), stockDelta, "Изменение карточки парфюма", "PERFUME", saved.getId(), actorId);
+        }
+        auditLogService.log(actorId, "PERFUME_UPDATED", "PERFUME", saved.getId(), saved.getBrand() + " " + saved.getName());
         notifyIfLowStock(saved);
         return toResponse(saved);
     }
@@ -86,7 +97,9 @@ public class PerfumeService {
         perfume.setStockQuantity(nextStock);
         Perfume saved = perfumeRepository.save(perfume);
 
-        auditLogService.log(SecurityUtils.currentUserIdOr(null), "PERFUME_STOCK_ADJUSTED", "PERFUME", saved.getId(), "delta=" + request.delta() + "; reason=" + request.reason());
+        Long actorId = SecurityUtils.currentUserIdOr(null);
+        stockMovementService.record(saved.getId(), request.delta(), request.reason(), "MANUAL_ADJUSTMENT", saved.getId(), actorId);
+        auditLogService.log(actorId, "PERFUME_STOCK_ADJUSTED", "PERFUME", saved.getId(), "delta=" + request.delta() + "; reason=" + request.reason());
         notifyIfLowStock(saved);
         return toResponse(saved);
     }

@@ -10,7 +10,6 @@ public record ExpenseRequest(
         @NotBlank String title,
         @NotBlank String category,
         @NotNull @DecimalMin("0.01") BigDecimal amount,
-        String comment,
-        Long createdByUserId
+        String comment
 ) {
 }

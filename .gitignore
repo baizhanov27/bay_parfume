@@ -1,29 +1,34 @@
-target/
-build/
-logs/
-*.log
-
+# Environment files with local secrets
 .env
-.env.local
-.env.*.local
-\ .env
-.idea/
-*.iml
-.env.server
-node_modules
-target
-.idea
-dist
-
-frontend/node_modules/
-frontend/dist/
-frontend/.vite/
-
-outputs/*.zip
-
 .env.*
 !.env.example
 !.env.server.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
 
+# Java / Maven
+target/
+build/
+*.log
+logs/
+
+# Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+dist/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
 .DS_Store
 Thumbs.db
+
+# Generated archives / temporary patches
+outputs/*.zip
+*.patch

@@ -26,4 +26,7 @@ public class SaleItem extends BaseEntity {
 
     @Column(nullable = false)
     private BigDecimal unitPrice;
+
+    @Column(nullable = false)
+    private BigDecimal purchasePriceAtSale;
 }
