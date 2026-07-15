@@ -37,3 +37,9 @@ test('frontend has production admin UX for registration history and worker role 
   assert.match(appSource, /showRejectRegistrationForm/);
   assert.match(appSource, /\/admin\/workers\/\$\{form\.dataset\.id\}\/role/);
 });
+
+test('sale requests use an idempotency key to prevent duplicate stock write-off', () => {
+  assert.match(appSource, /crypto\.getRandomValues\(bytes\)/);
+  assert.match(appSource, /"Idempotency-Key": idempotencyKey/);
+  assert.match(apiSource, /post: \(path, body, options = \{\}\)/);
+});

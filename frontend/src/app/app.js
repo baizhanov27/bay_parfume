@@ -122,6 +122,12 @@ const state = {
   },
 };
 
+function createIdempotencyKey() {
+  const bytes = new Uint8Array(24);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+}
+
 const pageSizeOptions = [5, 10, 20];
 
 const pageMeta = {
@@ -2083,6 +2089,7 @@ document.addEventListener("click", (event) => {
         showToast("Проверьте объём", `${invalidItem.name}: доступно максимум ${invalidItem.kind === "BOTTLE" ? pieces(itemMaxVolume(invalidItem)) : stockMl(itemMaxVolume(invalidItem))}`);
         return;
       }
+      const idempotencyKey = createIdempotencyKey();
       const response = await apiClient.post("/sales", {
         shiftId: state.currentShift.id,
         paymentMethod: state.payment,
@@ -2090,7 +2097,7 @@ document.addEventListener("click", (event) => {
         items: state.cart.map((item) => item.kind === "BOTTLE"
           ? { itemType: "BOTTLE", bottleId: item.id, quantity: item.qty }
           : { itemType: "PERFUME", perfumeId: item.id, quantity: item.qty })
-      });
+      }, { headers: { "Idempotency-Key": idempotencyKey } });
       state.cart = [];
       state.cartDiscountAmount = 0;
       await loadWorkspace();

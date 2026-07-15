@@ -75,6 +75,48 @@ class SaleServiceTest {
 
 
     @Test
+    void create_returnsExistingSaleForRepeatedIdempotencyKey() {
+        Sale existing = sale(44L, 15L);
+        when(saleRepository.findByTraderIdAndIdempotencyKey(15L, "sale_request_1234567890"))
+                .thenReturn(Optional.of(existing));
+        when(saleItemRepository.findAllBySaleId(44L)).thenReturn(List.of());
+
+        try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
+            security.when(SecurityUtils::requireCurrentUser).thenReturn(authUser(15L, Role.TRADER));
+
+            SaleResponse response = saleService.create(new SaleRequest(
+                    7L,
+                    PaymentMethod.CASH,
+                    null,
+                    null,
+                    List.of(new SaleItemRequest(3L, 1))
+            ), "sale_request_1234567890");
+
+            assertThat(response.id()).isEqualTo(44L);
+            verify(cashShiftRepository, never()).findByIdForUpdate(any());
+            verify(saleRepository, never()).save(any());
+            verify(perfumeRepository, never()).findByIdForUpdate(any());
+        }
+    }
+
+    @Test
+    void create_rejectsMalformedIdempotencyKeyBeforeWriting() {
+        assertThatThrownBy(() -> saleService.create(new SaleRequest(
+                7L,
+                PaymentMethod.CASH,
+                null,
+                null,
+                List.of(new SaleItemRequest(3L, 1))
+        ), "short"))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("Idempotency-Key");
+
+        verify(cashShiftRepository, never()).findByIdForUpdate(any());
+        verify(saleRepository, never()).save(any());
+    }
+
+
+    @Test
     void findAll_filtersSalesForTrader() {
         Sale ownSale = sale(1L, 15L);
         when(saleRepository.findAllByTraderIdOrderByCreatedAtDesc(15L)).thenReturn(List.of(ownSale));

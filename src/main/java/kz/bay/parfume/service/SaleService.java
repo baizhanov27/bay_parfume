@@ -33,12 +33,15 @@ import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class SaleService {
+
+    private static final Pattern IDEMPOTENCY_KEY_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{16,64}$");
 
     private final SaleRepository saleRepository;
     private final SaleItemRepository saleItemRepository;
@@ -75,16 +78,38 @@ public class SaleService {
 
     @Transactional
     public SaleResponse create(SaleRequest request) {
+        return create(request, null);
+    }
+
+    @Transactional
+    public SaleResponse create(SaleRequest request, String rawIdempotencyKey) {
+        String idempotencyKey = normalizeIdempotencyKey(rawIdempotencyKey);
+        AuthenticatedUser idempotencyUser = null;
+        if (idempotencyKey != null) {
+            idempotencyUser = SecurityUtils.requireCurrentUser();
+            Sale existing = saleRepository.findByTraderIdAndIdempotencyKey(idempotencyUser.id(), idempotencyKey).orElse(null);
+            if (existing != null) {
+                return toResponse(existing);
+            }
+        }
         validateUniqueItems(request);
         // CashShiftService.close(...) acquires the same row lock. Locking the shift
         // before checking its status serializes sale creation with shift closing.
         CashShift shift = cashShiftRepository.findByIdForUpdate(request.shiftId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Кассовая смена не найдена"));
+        if (idempotencyKey != null) {
+            Sale existingAfterLock = saleRepository
+                    .findByTraderIdAndIdempotencyKey(idempotencyUser.id(), idempotencyKey)
+                    .orElse(null);
+            if (existingAfterLock != null) {
+                return toResponse(existingAfterLock);
+            }
+        }
         if (shift.getStatus() != CashShiftStatus.OPEN) {
             throw new ApiException(HttpStatus.CONFLICT, "Продажу можно провести только в открытой смене");
         }
 
-        AuthenticatedUser currentUser = SecurityUtils.requireCurrentUser();
+        AuthenticatedUser currentUser = idempotencyUser == null ? SecurityUtils.requireCurrentUser() : idempotencyUser;
         if (currentUser.role() == Role.TRADER && !currentUser.id().equals(shift.getOpenedByUserId())) {
             throw new ApiException(HttpStatus.FORBIDDEN, "TRADER может проводить продажи только в своей кассовой смене");
         }
@@ -95,6 +120,7 @@ public class SaleService {
         Sale sale = new Sale();
         sale.setShiftId(shift.getId());
         sale.setTraderId(traderId);
+        sale.setIdempotencyKey(idempotencyKey);
         sale.setPaymentMethod(request.paymentMethod());
         sale.setGrossAmount(BigDecimal.ZERO);
         sale.setDiscountPercent(BigDecimal.ZERO);
@@ -135,6 +161,17 @@ public class SaleService {
                 + ", продавец: " + authenticatedUserDisplayName(currentUser)
                 + ", сумма: " + completedSale.getTotalAmount() + " ⃀");
         return toResponse(completedSale);
+    }
+
+    private String normalizeIdempotencyKey(String rawKey) {
+        if (rawKey == null || rawKey.isBlank()) {
+            return null;
+        }
+        String key = rawKey.trim();
+        if (!IDEMPOTENCY_KEY_PATTERN.matcher(key).matches()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Idempotency-Key должен содержать 16–64 символа: буквы, цифры, '_' или '-'");
+        }
+        return key;
     }
 
     private BigDecimal createPerfumeSaleItem(Sale savedSale, Long perfumeId, Integer quantity, Long traderId) {

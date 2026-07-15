@@ -5,14 +5,10 @@ services:
     restart: unless-stopped
     env_file:
       - .env.server
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-bay_parfume}
-      POSTGRES_USER: ${POSTGRES_USER:-bay_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bay_password}
     volumes:
       - bay_parfume_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bay_user} -d ${POSTGRES_DB:-bay_parfume}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -25,6 +21,13 @@ services:
       dockerfile: Dockerfile
     container_name: bay-parfume-backend
     restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp
     env_file:
       - .env.server
     environment:
@@ -53,6 +56,14 @@ services:
         VITE_API_BASE_URL: /api
     container_name: bay-parfume-frontend
     restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
     depends_on:
       backend:
         condition: service_healthy

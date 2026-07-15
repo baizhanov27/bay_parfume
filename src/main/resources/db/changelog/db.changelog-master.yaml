@@ -558,3 +558,19 @@ databaseChangeLog:
             sql: |
               ALTER TABLE perfumes ADD COLUMN IF NOT EXISTS image_data_url TEXT;
               ALTER TABLE bottles ADD COLUMN IF NOT EXISTS image_data_url TEXT;
+
+  - changeSet:
+      id: 016-sale-idempotency
+      author: codex
+      changes:
+        - addColumn:
+            tableName: sales
+            columns:
+              - column: { name: idempotency_key, type: VARCHAR(64) }
+        - createIndex:
+            tableName: sales
+            indexName: uk_sales_trader_idempotency_key
+            unique: true
+            columns:
+              - column: { name: trader_id }
+              - column: { name: idempotency_key }

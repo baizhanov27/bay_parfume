@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 
 public interface SaleRepository extends JpaRepository<Sale, Long> {
 
@@ -15,4 +16,6 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
     List<Sale> findAllByCreatedAtBetweenOrderByCreatedAtDesc(OffsetDateTime start, OffsetDateTime end);
 
     List<Sale> findAllByShiftId(Long shiftId);
+
+    Optional<Sale> findByTraderIdAndIdempotencyKey(Long traderId, String idempotencyKey);
 }

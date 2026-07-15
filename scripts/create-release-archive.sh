@@ -26,6 +26,8 @@ mkdir -p "$OUTPUT_DIR"
 OUTPUT_PATH="$OUTPUT_DIR/$ARCHIVE_NAME"
 rm -f "$OUTPUT_PATH"
 
+"$REPOSITORY_ROOT/scripts/verify-no-secrets.sh"
+
 git archive \
   --format=zip \
   --output="$OUTPUT_PATH" \

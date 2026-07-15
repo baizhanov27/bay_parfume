@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -33,7 +34,10 @@ public class SaleController {
     }
 
     @PostMapping
-    public ApiResponse<SaleResponse> create(@Valid @RequestBody SaleRequest request) {
-        return ApiResponse.ok("Продажа проведена", saleService.create(request));
+    public ApiResponse<SaleResponse> create(
+            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @Valid @RequestBody SaleRequest request
+    ) {
+        return ApiResponse.ok("Продажа проведена", saleService.create(request, idempotencyKey));
     }
 }

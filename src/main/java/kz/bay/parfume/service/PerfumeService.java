@@ -10,6 +10,7 @@ import kz.bay.parfume.exception.ApiException;
 import kz.bay.parfume.repository.PerfumeRepository;
 import kz.bay.parfume.security.SecurityUtils;
 import kz.bay.parfume.util.MoneyUtils;
+import kz.bay.parfume.util.ImageDataUrlValidator;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -162,7 +163,7 @@ public class PerfumeService {
         perfume.setStockQuantity(request.stockQuantity());
         perfume.setMinStockQuantity(request.minStockQuantity());
         perfume.setMaxSaleVolumeMl(request.maxSaleVolumeMl());
-        perfume.setImageDataUrl(normalizeImageDataUrl(request.imageDataUrl()));
+        perfume.setImageDataUrl(ImageDataUrlValidator.validateAndNormalize(request.imageDataUrl()));
     }
 
     private void validateRequest(PerfumeRequest request) {
@@ -181,23 +182,7 @@ public class PerfumeService {
         if (request.maxSaleVolumeMl() < 1 || request.maxSaleVolumeMl() > 5000) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Максимальный объём продажи должен быть от 1 до 5000 мл");
         }
-        validateImageDataUrl(request.imageDataUrl());
-    }
-
-    private void validateImageDataUrl(String imageDataUrl) {
-        if (imageDataUrl == null || imageDataUrl.isBlank()) {
-            return;
-        }
-        if (!imageDataUrl.startsWith("data:image/")) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Фото должно быть изображением");
-        }
-        if (imageDataUrl.length() > 7_200_000) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Фото слишком большое. Загрузите изображение до 5 МБ");
-        }
-    }
-
-    private String normalizeImageDataUrl(String imageDataUrl) {
-        return imageDataUrl == null || imageDataUrl.isBlank() ? null : imageDataUrl.trim();
+        ImageDataUrlValidator.validateAndNormalize(request.imageDataUrl());
     }
 
     private void notifyIfLowStock(Perfume perfume) {

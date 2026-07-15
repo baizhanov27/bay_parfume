@@ -191,7 +191,7 @@ export const authStorage = {
 
 export const apiClient = {
   get: (path) => request(path),
-  post: (path, body) => request(path, { method: 'POST', body: JSON.stringify(body ?? {}) }),
+  post: (path, body, options = {}) => request(path, { method: 'POST', body: JSON.stringify(body ?? {}), ...options }),
   patch: (path, body) => request(path, { method: 'PATCH', body: JSON.stringify(body ?? {}) }),
   delete: (path) => request(path, { method: 'DELETE' })
 };
