@@ -1,0 +1,64 @@
+package kz.bay.parfume.service;
+
+import kz.bay.parfume.dto.perfume.StockMovementResponse;
+import kz.bay.parfume.entity.perfume.StockMovement;
+import kz.bay.parfume.exception.ApiException;
+import kz.bay.parfume.repository.StockMovementRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class StockMovementService {
+
+    private final StockMovementRepository stockMovementRepository;
+
+    @Transactional
+    public StockMovementResponse record(Long perfumeId, Integer delta, String reason, String sourceType, Long sourceId, Long actorUserId) {
+        if (perfumeId == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Не указан парфюм для движения склада");
+        }
+        if (delta == null || delta == 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Изменение остатка не может быть нулевым");
+        }
+
+        StockMovement movement = new StockMovement();
+        movement.setPerfumeId(perfumeId);
+        movement.setDelta(delta);
+        movement.setReason(normalize(reason, "Корректировка остатка", 240));
+        movement.setSourceType(normalize(sourceType, "SYSTEM", 80));
+        movement.setSourceId(sourceId);
+        movement.setCreatedByUserId(actorUserId);
+
+        return toResponse(stockMovementRepository.save(movement));
+    }
+
+    @Transactional(readOnly = true)
+    public List<StockMovementResponse> findByPerfumeId(Long perfumeId) {
+        return stockMovementRepository.findAllByPerfumeIdOrderByCreatedAtDesc(perfumeId).stream()
+                .map(this::toResponse)
+                .toList();
+    }
+
+    private String normalize(String value, String fallback, int maxLength) {
+        String normalized = value == null || value.isBlank() ? fallback : value.trim();
+        return normalized.length() <= maxLength ? normalized : normalized.substring(0, maxLength);
+    }
+
+    private StockMovementResponse toResponse(StockMovement movement) {
+        return new StockMovementResponse(
+                movement.getId(),
+                movement.getPerfumeId(),
+                movement.getDelta(),
+                movement.getReason(),
+                movement.getSourceType(),
+                movement.getSourceId(),
+                movement.getCreatedByUserId(),
+                movement.getCreatedAt()
+        );
+    }
+}

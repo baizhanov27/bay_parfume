@@ -76,7 +76,9 @@ public class SaleService {
     @Transactional
     public SaleResponse create(SaleRequest request) {
         validateUniqueItems(request);
-        CashShift shift = cashShiftRepository.findById(request.shiftId())
+        // CashShiftService.close(...) acquires the same row lock. Locking the shift
+        // before checking its status serializes sale creation with shift closing.
+        CashShift shift = cashShiftRepository.findByIdForUpdate(request.shiftId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Кассовая смена не найдена"));
         if (shift.getStatus() != CashShiftStatus.OPEN) {
             throw new ApiException(HttpStatus.CONFLICT, "Продажу можно провести только в открытой смене");
