@@ -30,6 +30,15 @@ public class Sale extends BaseEntity {
     private PaymentMethod paymentMethod;
 
     @Column(nullable = false)
+    private BigDecimal grossAmount;
+
+    @Column(nullable = false)
+    private BigDecimal discountPercent;
+
+    @Column(nullable = false)
+    private BigDecimal discountAmount;
+
+    @Column(nullable = false)
     private BigDecimal totalAmount;
 
     @Column(nullable = false)

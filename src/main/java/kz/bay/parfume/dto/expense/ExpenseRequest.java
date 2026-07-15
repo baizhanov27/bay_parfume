@@ -9,7 +9,7 @@ import java.math.BigDecimal;
 public record ExpenseRequest(
         @NotBlank String title,
         @NotBlank String category,
-        @NotNull @DecimalMin("0.01") BigDecimal amount,
+        @NotNull @DecimalMin("1.00") BigDecimal amount,
         String comment
 ) {
 }

@@ -30,6 +30,9 @@ public class Perfume extends BaseAuditableEntity {
     @Column(nullable = false, unique = true)
     private String sku;
 
+    @Column(columnDefinition = "TEXT")
+    private String imageDataUrl;
+
     @Column(nullable = false)
     private BigDecimal purchasePrice;
 

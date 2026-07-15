@@ -36,8 +36,8 @@ public class ExpenseService {
 
     @Transactional
     public ExpenseResponse create(ExpenseRequest request) {
-        if (request.amount().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Сумма расхода должна быть больше нуля");
+        if (request.amount().compareTo(BigDecimal.ONE) < 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Сумма расхода должна быть не меньше 1 ⃀");
         }
         Long actorId = SecurityUtils.requireCurrentUserId();
 

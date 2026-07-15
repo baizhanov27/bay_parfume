@@ -3,11 +3,17 @@ package kz.bay.parfume.service;
 import kz.bay.parfume.dto.perfume.PerfumeResponse;
 import kz.bay.parfume.dto.report.CashShiftReportResponse;
 import kz.bay.parfume.dto.report.DailyReportResponse;
+import kz.bay.parfume.dto.report.PaymentBreakdownResponse;
+import kz.bay.parfume.dto.report.PeriodBreakdownResponse;
+import kz.bay.parfume.dto.report.PeriodReportResponse;
+import kz.bay.parfume.dto.report.TopPerfumeResponse;
 import kz.bay.parfume.entity.cash.CashShift;
 import kz.bay.parfume.entity.expense.Expense;
 import kz.bay.parfume.entity.sale.Sale;
 import kz.bay.parfume.entity.sale.SaleItem;
+import kz.bay.parfume.entity.perfume.Perfume;
 import kz.bay.parfume.enums.PaymentMethod;
+import kz.bay.parfume.enums.SaleItemType;
 import kz.bay.parfume.exception.ApiException;
 import kz.bay.parfume.repository.CashShiftRepository;
 import kz.bay.parfume.repository.ExpenseRepository;
@@ -24,7 +30,14 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -75,6 +88,65 @@ public class ReportService {
                 soldItems
         );
     }
+
+
+    @Transactional(readOnly = true)
+    public PeriodReportResponse getPeriodReport(LocalDate from, LocalDate to) {
+        if (from == null || to == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Период отчёта обязателен");
+        }
+        if (to.isBefore(from)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Дата окончания не может быть раньше даты начала");
+        }
+        if (from.plusYears(1).isBefore(to)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Период отчёта не должен быть больше одного года");
+        }
+
+        ZoneId zoneId = ZoneId.of(businessTimeZone);
+        OffsetDateTime start = from.atStartOfDay(zoneId).toOffsetDateTime();
+        OffsetDateTime end = to.plusDays(1).atStartOfDay(zoneId).toOffsetDateTime();
+
+        List<Sale> sales = saleRepository.findAllByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
+        List<Long> saleIds = sales.stream().map(Sale::getId).toList();
+        List<SaleItem> items = saleIds.isEmpty() ? List.of() : saleItemRepository.findAllBySaleIdIn(saleIds);
+        List<Expense> expenses = expenseRepository.findAllByCreatedAtBetweenOrderByCreatedAtDesc(start, end);
+
+        BigDecimal revenue = sales.stream()
+                .map(Sale::getTotalAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal discounts = sales.stream()
+                .map(Sale::getDiscountAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal expenseTotal = expenses.stream()
+                .map(Expense::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal costOfGoods = items.stream()
+                .map(item -> item.getPurchasePriceAtSale().multiply(BigDecimal.valueOf(item.getQuantity())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal grossProfit = revenue.subtract(costOfGoods);
+        BigDecimal profit = grossProfit.subtract(expenseTotal);
+        int soldItems = items.stream().mapToInt(SaleItem::getQuantity).sum();
+        BigDecimal averageReceipt = sales.isEmpty()
+                ? BigDecimal.ZERO
+                : revenue.divide(BigDecimal.valueOf(sales.size()), 2, java.math.RoundingMode.HALF_UP);
+
+        return new PeriodReportResponse(
+                from,
+                to,
+                (long) sales.size(),
+                soldItems,
+                revenue,
+                discounts,
+                costOfGoods,
+                expenseTotal,
+                grossProfit,
+                profit,
+                averageReceipt,
+                paymentBreakdown(sales),
+                topPerfumes(items),
+                dailyBreakdown(from, to, zoneId, sales, items, expenses)
+        );
+    }
     @Transactional(readOnly = true)
     public CashShiftReportResponse getCashShiftReport(Long shiftId) {
         CashShift shift = cashShiftRepository.findById(shiftId)
@@ -106,6 +178,11 @@ public class ReportService {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal grossProfit = revenue.subtract(costOfGoods);
         int soldItems = items.stream()
+                .filter(item -> item.getItemType() == null || item.getItemType() == SaleItemType.PERFUME)
+                .mapToInt(SaleItem::getQuantity)
+                .sum();
+        int soldBottles = items.stream()
+                .filter(item -> item.getItemType() == SaleItemType.BOTTLE)
                 .mapToInt(SaleItem::getQuantity)
                 .sum();
         BigDecimal expectedCash = shift.getOpeningCash().add(cashSales).subtract(expenseTotal);
@@ -120,6 +197,7 @@ public class ReportService {
                 shift.getClosedAt(),
                 (long) sales.size(),
                 soldItems,
+                soldBottles,
                 shift.getOpeningCash(),
                 cashSales,
                 revenue,
@@ -147,9 +225,101 @@ public class ReportService {
                         perfume.getStockQuantity(),
                         perfume.getMinStockQuantity(),
                         perfume.getMaxSaleVolumeMl(),
-                        perfume.getStatus()
+                        perfume.getStatus(),
+                        perfume.getImageDataUrl()
                 ))
                 .toList();
+    }
+
+
+    private List<PaymentBreakdownResponse> paymentBreakdown(List<Sale> sales) {
+        return sales.stream()
+                .collect(Collectors.groupingBy(Sale::getPaymentMethod, LinkedHashMap::new, Collectors.toList()))
+                .entrySet()
+                .stream()
+                .map(entry -> new PaymentBreakdownResponse(
+                        entry.getKey().name(),
+                        paymentTitle(entry.getKey()),
+                        entry.getValue().stream().map(Sale::getTotalAmount).reduce(BigDecimal.ZERO, BigDecimal::add),
+                        (long) entry.getValue().size()
+                ))
+                .toList();
+    }
+
+    private List<TopPerfumeResponse> topPerfumes(List<SaleItem> items) {
+        if (items.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<SaleItem>> grouped = items.stream()
+                .filter(item -> item.getItemType() == null || item.getItemType() == SaleItemType.PERFUME)
+                .filter(item -> item.getPerfumeId() != null)
+                .collect(Collectors.groupingBy(SaleItem::getPerfumeId));
+        if (grouped.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Perfume> perfumes = perfumeRepository.findAllById(grouped.keySet()).stream()
+                .collect(Collectors.toMap(Perfume::getId, Function.identity()));
+        return grouped.entrySet().stream()
+                .map(entry -> {
+                    Integer sold = entry.getValue().stream().mapToInt(SaleItem::getQuantity).sum();
+                    BigDecimal revenue = entry.getValue().stream()
+                            .map(item -> item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())))
+                            .reduce(BigDecimal.ZERO, BigDecimal::add);
+                    Perfume perfume = perfumes.get(entry.getKey());
+                    return new TopPerfumeResponse(
+                            entry.getKey(),
+                            perfume == null ? "—" : perfume.getBrand(),
+                            perfume == null ? "Парфюм удалён" : perfume.getName(),
+                            perfume == null ? "—" : perfume.getSku(),
+                            sold,
+                            revenue
+                    );
+                })
+                .sorted(Comparator.comparing(TopPerfumeResponse::revenue).reversed())
+                .toList();
+    }
+
+    private List<PeriodBreakdownResponse> dailyBreakdown(LocalDate from, LocalDate to, ZoneId zoneId, List<Sale> sales, List<SaleItem> items, List<Expense> expenses) {
+        Map<Long, Sale> salesById = sales.stream().collect(Collectors.toMap(Sale::getId, Function.identity()));
+        Map<LocalDate, List<Sale>> salesByDate = sales.stream().collect(Collectors.groupingBy(sale -> sale.getCreatedAt().atZoneSameInstant(zoneId).toLocalDate()));
+        Map<LocalDate, List<Expense>> expensesByDate = expenses.stream().collect(Collectors.groupingBy(expense -> expense.getCreatedAt().atZoneSameInstant(zoneId).toLocalDate()));
+        Map<LocalDate, List<SaleItem>> itemsByDate = new HashMap<>();
+        for (SaleItem item : items) {
+            Sale sale = salesById.get(item.getSaleId());
+            if (sale == null) continue;
+            LocalDate date = sale.getCreatedAt().atZoneSameInstant(zoneId).toLocalDate();
+            itemsByDate.computeIfAbsent(date, ignored -> new ArrayList<>()).add(item);
+        }
+
+        List<PeriodBreakdownResponse> result = new ArrayList<>();
+        for (LocalDate date = from; !date.isAfter(to); date = date.plusDays(1)) {
+            List<Sale> daySales = salesByDate.getOrDefault(date, List.of());
+            List<SaleItem> dayItems = itemsByDate.getOrDefault(date, List.of());
+            List<Expense> dayExpenses = expensesByDate.getOrDefault(date, List.of());
+            BigDecimal revenue = daySales.stream().map(Sale::getTotalAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal expenseTotal = dayExpenses.stream().map(Expense::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal cost = dayItems.stream()
+                    .map(item -> item.getPurchasePriceAtSale().multiply(BigDecimal.valueOf(item.getQuantity())))
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            result.add(new PeriodBreakdownResponse(
+                    date,
+                    (long) daySales.size(),
+                    revenue,
+                    expenseTotal,
+                    revenue.subtract(cost).subtract(expenseTotal),
+                    dayItems.stream().mapToInt(SaleItem::getQuantity).sum()
+            ));
+        }
+        return result;
+    }
+
+    private String paymentTitle(PaymentMethod method) {
+        return switch (method) {
+            case CASH -> "Наличные";
+            case CARD -> "Карта";
+            case TRANSFER -> "Перевод";
+            case MIXED -> "Смешанная оплата";
+        };
     }
 
 }

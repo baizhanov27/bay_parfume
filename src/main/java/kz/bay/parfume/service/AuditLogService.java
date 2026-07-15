@@ -3,7 +3,9 @@ package kz.bay.parfume.service;
 import jakarta.servlet.http.HttpServletRequest;
 import kz.bay.parfume.dto.audit.AuditLogResponse;
 import kz.bay.parfume.entity.audit.AuditLog;
+import kz.bay.parfume.entity.auth.User;
 import kz.bay.parfume.repository.AuditLogRepository;
+import kz.bay.parfume.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -19,6 +21,7 @@ import java.util.List;
 public class AuditLogService {
 
     private final AuditLogRepository auditLogRepository;
+    private final UserRepository userRepository;
 
     @Transactional(readOnly = true)
     public List<AuditLogResponse> findAll() {
@@ -61,9 +64,14 @@ public class AuditLogService {
     }
 
     private AuditLogResponse toResponse(AuditLog log) {
+        User actor = log.getActorUserId() == null
+                ? null
+                : userRepository.findById(log.getActorUserId()).orElse(null);
         return new AuditLogResponse(
                 log.getId(),
                 log.getActorUserId(),
+                actor == null ? null : actor.getFullName(),
+                actor == null || actor.getRole() == null ? null : actor.getRole().name(),
                 log.getAction(),
                 log.getEntityType(),
                 log.getEntityId(),

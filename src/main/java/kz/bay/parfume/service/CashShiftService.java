@@ -14,6 +14,7 @@ import kz.bay.parfume.security.AuthenticatedUser;
 import kz.bay.parfume.security.SecurityUtils;
 import kz.bay.parfume.util.MoneyUtils;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,10 +40,12 @@ public class CashShiftService {
         AuthenticatedUser actor = SecurityUtils.requireCurrentUser();
         if (actor.role() == Role.ADMIN) {
             return cashShiftRepository.findFirstByStatusOrderByOpenedAtDesc(CashShiftStatus.OPEN)
+                    .or(() -> cashShiftRepository.findFirstByOrderByOpenedAtDesc())
                     .map(this::toResponse)
                     .orElse(null);
         }
         return cashShiftRepository.findFirstByOpenedByUserIdAndStatusOrderByOpenedAtDesc(actor.id(), CashShiftStatus.OPEN)
+                .or(() -> cashShiftRepository.findFirstByOpenedByUserIdOrderByOpenedAtDesc(actor.id()))
                 .map(this::toResponse)
                 .orElse(null);
     }
@@ -53,8 +56,8 @@ public class CashShiftService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Начальная сумма не может быть отрицательной");
         }
         Long actorId = SecurityUtils.requireCurrentUserId();
-        if (cashShiftRepository.existsByOpenedByUserIdAndStatus(actorId, CashShiftStatus.OPEN)) {
-            throw new ApiException(HttpStatus.CONFLICT, "У пользователя уже есть открытая кассовая смена");
+        if (cashShiftRepository.existsByStatus(CashShiftStatus.OPEN)) {
+            throw new ApiException(HttpStatus.CONFLICT, "Касса уже открыта. Сначала закройте текущую смену, затем открывайте новую.");
         }
 
         OffsetDateTime openedAt = OffsetDateTime.now(BUSINESS_ZONE);
@@ -64,10 +67,13 @@ public class CashShiftService {
         shift.setStatus(CashShiftStatus.OPEN);
         shift.setOpeningCash(MoneyUtils.tenge(request.openingCash()));
         shift.setOpenedAt(openedAt);
-        CashShift saved = cashShiftRepository.save(shift);
-
-        auditLogService.log(actorId, "CASH_SHIFT_OPENED", "CASH_SHIFT", saved.getId(), "openingCash=" + saved.getOpeningCash());
-        return toResponse(saved);
+        try {
+            CashShift saved = cashShiftRepository.saveAndFlush(shift);
+            auditLogService.log(actorId, "CASH_SHIFT_OPENED", "CASH_SHIFT", saved.getId(), "openingCash=" + saved.getOpeningCash());
+            return toResponse(saved);
+        } catch (DataIntegrityViolationException ex) {
+            throw new ApiException(HttpStatus.CONFLICT, "Касса уже открыта. Обновите страницу и закройте текущую смену перед открытием новой.");
+        }
     }
 
     @Transactional
@@ -75,10 +81,10 @@ public class CashShiftService {
         if (request.closingCash().compareTo(BigDecimal.ZERO) < 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Итоговая сумма не может быть отрицательной");
         }
-        CashShift shift = cashShiftRepository.findById(shiftId)
+        CashShift shift = cashShiftRepository.findByIdForUpdate(shiftId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Кассовая смена не найдена"));
         if (shift.getStatus() == CashShiftStatus.CLOSED) {
-            throw new ApiException(HttpStatus.CONFLICT, "Кассовая смена уже закрыта");
+            throw new ApiException(HttpStatus.CONFLICT, "Кассовая смена уже закрыта. Обновите страницу.");
         }
 
         Long actorId = SecurityUtils.requireCurrentUserId();

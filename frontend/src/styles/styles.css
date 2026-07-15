@@ -3009,3 +3009,1169 @@ a,
     max-height: none;
   }
 }
+
+/* Sale receipt volume control polishing */
+.cart-item {
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 10px 12px;
+  align-items: start;
+}
+
+.cart-thumb {
+  align-self: start;
+}
+
+.cart-item .qty-control {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 38px minmax(56px, 1fr) 34px 38px;
+  align-items: center;
+  gap: 0;
+  width: 100%;
+  margin-top: 4px;
+  padding: 3px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.74);
+}
+
+.cart-item .qty-control button {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.cart-item .qty-control .qty-input {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 4px;
+  font-size: 13px;
+}
+
+.cart-item .qty-control span {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 800;
+  text-align: left;
+}
+
+@media (min-width: 1180px) {
+  .cart-item {
+    grid-template-columns: 42px minmax(0, 1fr);
+  }
+}
+
+/* Reports readability and icon alignment polish */
+.metric-icon,
+.stat-icon,
+.empty-icon,
+.empty-cart-icon,
+.shift-state-icon {
+  align-items: center;
+  justify-items: center;
+}
+
+.metric-icon svg,
+.stat-icon svg,
+.empty-icon svg,
+.empty-cart-icon svg,
+.shift-state-icon svg,
+.icon-btn svg,
+.btn svg,
+.status svg {
+  display: block;
+  flex: 0 0 auto;
+}
+
+.metric-card > div {
+  min-width: 0;
+}
+
+.table-muted {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--muted-2);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.table-scroll td strong {
+  font-weight: 760;
+}
+
+/* Reports refresh, clickable rows and pagination polish */
+.metric-card {
+  align-items: center;
+}
+
+.metric-icon,
+.stat-icon,
+.empty-icon,
+.empty-cart-icon,
+.shift-state-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.metric-icon svg,
+.stat-icon svg,
+.empty-icon svg,
+.empty-cart-icon svg,
+.shift-state-icon svg {
+  margin: auto;
+}
+
+.clickable-row {
+  cursor: pointer;
+  transition: background 140ms ease, transform 140ms ease;
+}
+
+.clickable-row:hover,
+.clickable-row:focus-visible {
+  background: var(--wine-light);
+  outline: none;
+}
+
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.pagination-info {
+  min-width: 120px;
+  font-weight: 650;
+}
+
+.pagination-size,
+.pagination-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.pagination-size span,
+.pagination-actions span {
+  color: var(--muted-2);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.pagination-size-btn {
+  display: inline-grid;
+  min-width: 34px;
+  height: 30px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--card);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.pagination-size-btn.active {
+  color: #fff;
+  border-color: var(--wine);
+  background: var(--wine);
+}
+
+.product-grid + .pagination-bar,
+.inventory-grid + .pagination-bar,
+.inventory-table-wrap + .pagination-bar,
+.workers-grid + .pagination-bar {
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+
+@media (max-width: 760px) {
+  .pagination-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .pagination-info {
+    min-width: 0;
+  }
+
+  .pagination-actions {
+    justify-content: space-between;
+  }
+}
+
+/* Cash cards: details by card, sell by button */
+.product-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.sell-card-btn {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 12px;
+  border: 1px solid rgba(92, 94, 73, 0.22);
+  border-radius: 12px;
+  color: #fff;
+  background: var(--wine);
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 160ms ease, box-shadow 160ms ease, opacity 160ms ease;
+}
+
+.sell-card-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px rgba(92, 94, 73, 0.18);
+}
+
+.sell-card-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.product-card-unavailable .sell-card-btn {
+  background: #b9b2aa;
+}
+
+/* Receipt discount and volume input polish */
+.discount-box {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 253, 249, 0.74);
+}
+
+.discount-box label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.discount-input-row {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.discount-input-row span {
+  color: var(--muted-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.cart-summary.detailed {
+  display: grid;
+  gap: 12px;
+}
+
+.summary-lines {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 16px;
+  align-items: baseline;
+}
+
+.summary-lines span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.summary-lines strong {
+  font-size: 15px;
+  text-align: right;
+}
+
+.summary-lines .summary-total {
+  color: var(--ink);
+  font-size: 24px;
+}
+
+.cart-item .qty-control .qty-input {
+  text-align: center;
+  font-size: 16px;
+  font-weight: 850;
+}
+
+/* Registration request filters */
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 0 14px;
+}
+
+.filter-pill {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  background: rgba(255, 253, 249, 0.86);
+  box-shadow: var(--shadow-sm);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease, border 160ms ease, transform 160ms ease;
+}
+
+.filter-pill:hover {
+  border-color: #cbd3bf;
+  transform: translateY(-1px);
+}
+
+.filter-pill.active {
+  border-color: #bcc7af;
+  color: #fff;
+  background: var(--wine);
+}
+
+/* Product detail/admin action buttons */
+.product-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.product-actions .btn {
+  min-height: 46px;
+  justify-content: center;
+  border-radius: 14px;
+  white-space: normal;
+  text-align: center;
+}
+
+.settings-form {
+  display: grid;
+  gap: 16px;
+}
+
+.settings-form label {
+  display: grid;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.settings-actions {
+  justify-content: flex-start;
+  padding: 0;
+  border-top: 0;
+}
+
+@media (max-width: 760px) {
+  .discount-input-row {
+    grid-template-columns: 1fr;
+  }
+
+  .product-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Analytics, amount discounts and icon centering polish */
+.metric-card-clickable {
+  cursor: pointer;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.metric-card-clickable:hover {
+  border-color: rgba(92, 94, 73, 0.34);
+  box-shadow: 0 18px 40px rgba(54, 52, 42, 0.10);
+  transform: translateY(-1px);
+}
+
+.metric-icon,
+.stat-icon,
+.empty-icon,
+.empty-cart-icon,
+.shift-state-icon,
+.toast-icon,
+.icon-btn,
+.btn,
+.payment-option,
+.filter-pill,
+.filter-chip,
+.sell-card-btn {
+  align-items: center;
+  justify-content: center;
+}
+
+.metric-icon,
+.stat-icon,
+.empty-icon,
+.empty-cart-icon,
+.shift-state-icon,
+.toast-icon {
+  display: inline-flex !important;
+  line-height: 0;
+}
+
+.metric-icon svg,
+.stat-icon svg,
+.empty-icon svg,
+.empty-cart-icon svg,
+.shift-state-icon svg,
+.toast-icon svg {
+  display: block;
+  margin: auto;
+  transform: translateY(0);
+}
+
+.report-detail-panel {
+  scroll-margin-top: 90px;
+}
+
+.period-report {
+  display: grid;
+  gap: 18px;
+}
+
+.analytics-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.analytics-columns h3,
+.period-report h3 {
+  margin: 0 0 10px;
+  font-size: 17px;
+}
+
+@media (max-width: 760px) {
+  .analytics-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .discount-input-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Report tables layout fix */
+.period-report {
+  overflow: hidden;
+}
+
+.period-report-head {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.period-report-head .filter-pills {
+  margin-left: auto;
+  padding: 0;
+}
+
+.period-report-body {
+  display: grid;
+  gap: 18px;
+  padding: 18px;
+}
+
+.summary-table-wrap {
+  border: 1px solid var(--line-soft);
+  border-radius: 18px;
+  background: rgba(255, 253, 249, 0.72);
+}
+
+.summary-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.summary-table th,
+.summary-table td {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.summary-table tr:last-child th,
+.summary-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.summary-table th {
+  width: 18%;
+  color: var(--muted-2);
+  font-size: 10px;
+  font-weight: 850;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.summary-table td {
+  color: var(--ink);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.period-report .analytics-columns,
+.period-report .table-scroll {
+  min-width: 0;
+}
+
+.metric-icon,
+.stat-icon {
+  display: grid !important;
+  place-items: center !important;
+  align-content: center !important;
+  justify-content: center !important;
+}
+
+.metric-icon svg,
+.stat-icon svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+  margin: 0 auto;
+}
+
+@media (max-width: 760px) {
+  .period-report-head .filter-pills {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .period-report-body {
+    padding: 14px;
+  }
+
+  .summary-table th,
+  .summary-table td {
+    display: block;
+    width: auto;
+    padding: 8px 12px;
+    border-bottom: 0;
+  }
+
+  .summary-table th:nth-child(3) {
+    padding-top: 14px;
+    border-top: 1px solid var(--line-soft);
+  }
+
+  .summary-table td:nth-child(2),
+  .summary-table td:nth-child(4) {
+    padding-bottom: 12px;
+  }
+}
+
+/* Reports custom period and sales filters */
+.report-view-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 16px;
+}
+
+.report-range-panel {
+  overflow: hidden;
+}
+
+.report-range-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(160px, 1fr)) auto;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  align-items: end;
+}
+
+.report-range-form label,
+.table-filter-select {
+  display: grid;
+  gap: 7px;
+  color: var(--muted-2);
+  font-size: 10px;
+  font-weight: 850;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.report-period-pills {
+  padding: 0 18px 18px;
+}
+
+.table-filters {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(160px, 220px);
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.table-search {
+  margin: 0;
+  min-height: 44px;
+}
+
+.table-filter-select .input {
+  min-height: 44px;
+}
+
+.report-detail-panel .table-filters {
+  background: rgba(255, 253, 249, 0.52);
+}
+
+.metric-card .metric-icon,
+.stat-icon,
+.empty-icon,
+.empty-cart-icon,
+.shift-state-icon,
+.toast-icon {
+  display: inline-grid !important;
+  place-items: center !important;
+  align-items: center !important;
+  justify-items: center !important;
+  line-height: 1 !important;
+}
+
+.metric-card .metric-icon svg,
+.stat-icon svg,
+.empty-icon svg,
+.empty-cart-icon svg,
+.shift-state-icon svg,
+.toast-icon svg {
+  display: block !important;
+  width: 18px;
+  height: 18px;
+  margin: 0 !important;
+}
+
+@media (max-width: 760px) {
+  .report-range-form,
+  .table-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .report-view-tabs,
+  .report-period-pills {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .report-range-panel .filter-pills {
+    padding: 0 14px 14px;
+  }
+}
+
+/* Reports tabs and stock/archive modal polish */
+.report-range-form-two {
+  grid-template-columns: repeat(2, minmax(160px, 1fr));
+}
+
+.analytics-columns-single {
+  grid-template-columns: 1fr;
+}
+
+.stock-history-info,
+.archive-confirm-card {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: 16px;
+  background: rgba(239, 244, 234, 0.74);
+}
+
+.stock-history-info strong,
+.archive-confirm-card strong {
+  color: var(--ink);
+  font-weight: 850;
+}
+
+.stock-history-info span,
+.archive-confirm-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.archive-confirm-card {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 14px;
+}
+
+.archive-confirm-icon {
+  display: grid;
+  width: 50px;
+  height: 50px;
+  place-items: center;
+  border-radius: 16px;
+  color: #9d3f3f;
+  background: rgba(157, 63, 63, 0.10);
+}
+
+@media (max-width: 760px) {
+  .report-range-form-two {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* UX fixes: report filters, search field, seller badge */
+.searchbar.table-search {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--muted-2);
+  background: rgba(255, 253, 249, 0.86);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.searchbar.table-search:focus-within {
+  border-color: rgba(92, 94, 73, 0.45);
+  box-shadow: 0 0 0 4px rgba(92, 94, 73, 0.08);
+}
+
+.searchbar.table-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  color: var(--ink);
+  background: transparent;
+  font-size: 14px;
+}
+
+.searchbar.table-search input::placeholder {
+  color: var(--muted-2);
+}
+
+.seller-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  margin: 0;
+  padding: 8px 11px;
+  border: 1px solid rgba(92, 94, 73, 0.18);
+  border-radius: 999px;
+  color: var(--muted);
+  background: var(--wine-light);
+  font-size: 12px;
+}
+
+.seller-badge strong {
+  color: var(--wine-dark);
+  font-weight: 850;
+}
+
+.metric-card .metric-icon,
+.stat-icon,
+.empty-icon,
+.empty-cart-icon,
+.shift-state-icon,
+.toast-icon,
+.archive-confirm-icon {
+  display: grid !important;
+  place-items: center !important;
+  align-content: center !important;
+  justify-content: center !important;
+}
+
+.metric-card .metric-icon svg,
+.stat-icon svg,
+.empty-icon svg,
+.empty-cart-icon svg,
+.shift-state-icon svg,
+.toast-icon svg,
+.archive-confirm-icon svg {
+  display: block !important;
+  flex: 0 0 auto;
+}
+
+/* Compact cash catalogue, warehouse switches and uploaded photos */
+.products-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.products-section .product-card {
+  min-height: 0;
+  padding: 10px;
+}
+
+.products-section .product-card .product-visual {
+  height: 112px;
+}
+
+.products-section .product-info {
+  min-height: 82px;
+  padding-top: 9px;
+}
+
+.products-section .product-name {
+  display: -webkit-box;
+  min-height: 35px;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 1.18;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.products-section .product-meta,
+.products-section .product-price {
+  font-size: 11px;
+}
+
+.product-photo {
+  position: relative;
+  z-index: 2;
+  max-width: 78%;
+  max-height: 82%;
+  object-fit: contain;
+  filter: drop-shadow(0 16px 24px rgba(48, 34, 32, 0.16));
+}
+
+.detail-visual .product-photo {
+  max-width: 86%;
+  max-height: 86%;
+}
+
+.cart-photo {
+  width: 34px;
+  height: 42px;
+  object-fit: contain;
+}
+
+.warehouse-tabs {
+  display: flex;
+  gap: 10px;
+  margin: -6px 0 14px;
+  flex-wrap: wrap;
+}
+
+.file-input-label {
+  gap: 7px;
+}
+
+.file-input-label input[type="file"] {
+  padding: 9px;
+  height: auto;
+}
+
+.compact-inventory-card .inventory-visual {
+  height: 148px;
+}
+
+.compact-inventory-card .inventory-card-body {
+  padding: 13px;
+}
+
+.compact-specs {
+  grid-template-columns: minmax(82px, 0.8fr) minmax(0, 1fr);
+}
+
+.profile-panel + .panel {
+  margin-top: 18px;
+}
+
+.request-list + .pagination-bar,
+.filter-pills {
+  align-items: center;
+}
+
+@media (max-width: 1180px) {
+  .products-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .products-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .products-section .product-card .product-visual {
+    height: 126px;
+  }
+
+  .warehouse-tabs .filter-chip,
+  .filter-pills .filter-pill {
+    flex: 1 1 44%;
+    justify-content: center;
+  }
+}
+
+/* Photo upload, preview and compact receipt totals */
+.product-photo-button {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  width: min(88%, 260px);
+  height: 86%;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: zoom-in;
+  place-items: center;
+}
+
+.product-photo-button:focus-visible {
+  outline: 2px solid var(--wine);
+  outline-offset: 3px;
+}
+
+.product-photo-button .product-photo,
+.product-photo {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.detail-visual .product-photo-button {
+  width: min(92%, 420px);
+  height: 90%;
+}
+
+.image-preview {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, rgba(246, 244, 239, 0.92), rgba(255, 253, 249, 0.98));
+}
+
+.image-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: min(72vh, 720px);
+  object-fit: contain;
+  border-radius: 14px;
+  box-shadow: 0 18px 45px rgba(45, 35, 31, 0.12);
+}
+
+.cart-line-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.cart-line-total strong {
+  color: var(--ink);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.products-grid {
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+}
+
+.products-section .product-card .product-visual {
+  height: 104px;
+}
+
+.products-section .product-info {
+  min-height: 74px;
+}
+
+@media (max-width: 680px) {
+  .view-toggle {
+    display: flex;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+
+  .products-section .product-card .product-visual {
+    height: 118px;
+  }
+}
+
+/* Cash, audit and admin polish */
+.view-toggle {
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(255, 253, 249, 0.78);
+  box-shadow: var(--shadow-sm);
+}
+
+.view-toggle button {
+  display: inline-grid;
+  width: 42px;
+  height: 38px;
+  place-items: center;
+  border: 0;
+  border-radius: 12px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.view-toggle button.active {
+  color: var(--white);
+  background: var(--wine);
+  box-shadow: 0 10px 18px rgba(92, 94, 73, 0.22);
+}
+
+.view-toggle button svg,
+.table-link svg,
+.worker-card svg,
+.setting-row svg {
+  display: block;
+}
+
+.table-link {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.table-link strong,
+.table-user strong {
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.table-link span,
+.table-user span {
+  color: var(--muted-2);
+  font-size: 10px;
+}
+
+.table-link:hover strong,
+.table-link:focus-visible strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.date-mobile-visible {
+  white-space: nowrap;
+}
+
+.settings-form {
+  overflow: hidden;
+  border-radius: var(--radius);
+}
+
+.settings-form > label {
+  margin: 18px;
+  padding: 16px;
+  border: 1px solid var(--line-soft);
+  border-radius: 16px;
+  background: rgba(255, 253, 249, 0.65);
+}
+
+.settings-actions {
+  justify-content: flex-start;
+  padding: 18px;
+}
+
+.settings-list,
+.setting-row {
+  overflow: hidden;
+  border-radius: var(--radius);
+}
+
+.setting-row {
+  align-items: center;
+  padding: 18px;
+}
+
+.workers-grid {
+  gap: 18px;
+}
+
+.worker-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.worker-card::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 5px;
+  background: linear-gradient(180deg, var(--wine), rgba(92, 94, 73, 0.18));
+  content: "";
+}
+
+.worker-card .btn {
+  min-height: 38px;
+}
+
+.shift-report-head .seller-badge {
+  border-color: rgba(92, 94, 73, 0.22);
+  background: rgba(92, 94, 73, 0.08);
+}
+
+@media (max-width: 680px) {
+  .view-toggle {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .view-toggle button {
+    flex: 1;
+    width: auto;
+  }
+
+  .table-filters {
+    align-items: stretch;
+  }
+
+  .table-filter-select,
+  .table-search {
+    width: 100%;
+  }
+
+  .table-scroll table,
+  .inventory-table-wrap table {
+    min-width: 720px;
+  }
+}

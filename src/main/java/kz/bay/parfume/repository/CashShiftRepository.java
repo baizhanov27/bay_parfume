@@ -2,7 +2,9 @@ package kz.bay.parfume.repository;
 
 import kz.bay.parfume.entity.cash.CashShift;
 import kz.bay.parfume.enums.CashShiftStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -13,7 +15,17 @@ public interface CashShiftRepository extends JpaRepository<CashShift, Long> {
 
     Optional<CashShift> findFirstByOpenedByUserIdAndStatusOrderByOpenedAtDesc(Long openedByUserId, CashShiftStatus status);
 
+    Optional<CashShift> findFirstByOpenedByUserIdOrderByOpenedAtDesc(Long openedByUserId);
+
     Optional<CashShift> findFirstByStatusOrderByOpenedAtDesc(CashShiftStatus status);
+
+    Optional<CashShift> findFirstByOrderByOpenedAtDesc();
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from CashShift c where c.id = :id")
+    Optional<CashShift> findByIdForUpdate(@Param("id") Long id);
+
+    boolean existsByStatus(CashShiftStatus status);
 
     boolean existsByOpenedByUserIdAndStatus(Long openedByUserId, CashShiftStatus status);
 

@@ -13,6 +13,9 @@ public record SaleResponse(
         Long traderId,
         String traderFullName,
         PaymentMethod paymentMethod,
+        BigDecimal grossAmount,
+        BigDecimal discountPercent,
+        BigDecimal discountAmount,
         BigDecimal totalAmount,
         OffsetDateTime createdAt,
         List<SaleItemResponse> items

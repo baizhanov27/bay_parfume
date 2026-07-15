@@ -2,8 +2,11 @@ package kz.bay.parfume.entity.sale;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import kz.bay.parfume.common.entity.BaseEntity;
+import kz.bay.parfume.enums.SaleItemType;
 import lombok.Getter;
 import lombok.Setter;
 
@@ -18,8 +21,15 @@ public class SaleItem extends BaseEntity {
     @Column(nullable = false)
     private Long saleId;
 
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
+    private SaleItemType itemType;
+
+    @Column
     private Long perfumeId;
+
+    @Column
+    private Long bottleId;
 
     @Column(nullable = false)
     private Integer quantity;

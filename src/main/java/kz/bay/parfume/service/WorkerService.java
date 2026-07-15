@@ -65,12 +65,12 @@ public class WorkerService {
         Long actorId = SecurityUtils.currentUserIdOr(null);
 
         if (actorId != null && actorId.equals(user.getId())) {
-            throw new ApiException(HttpStatus.CONFLICT, "Нельзя менять роль собственного аккаунта");
+            throw new ApiException(HttpStatus.CONFLICT, "Нельзя изменить роль своего аккаунта. Попросите другого администратора выполнить это действие.");
         }
         if (user.getRole() == Role.ADMIN && request.role() != Role.ADMIN
                 && user.getStatus() == UserStatus.ACTIVE
                 && userRepository.countByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE) <= 1) {
-            throw new ApiException(HttpStatus.CONFLICT, "Нельзя понизить роль последнего активного ADMIN");
+            throw new ApiException(HttpStatus.CONFLICT, "Нельзя изменить роль последнего активного администратора. Сначала назначьте другого активного администратора.");
         }
 
         Role previousRole = user.getRole();
@@ -83,7 +83,7 @@ public class WorkerService {
 
     private void validateStatusTransitionRequest(UserStatusUpdateRequest request) {
         if (request.status() == UserStatus.PENDING_PASSWORD) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Через управление работниками можно ставить только ACTIVE или DISABLED");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "В этом разделе можно только включить или отключить сотрудника");
         }
         if (request.status() == UserStatus.DISABLED && !StringUtils.hasText(request.reason())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Укажите причину отключения сотрудника");
@@ -92,14 +92,14 @@ public class WorkerService {
 
     private void preventSelfDisable(User user, Long actorId) {
         if (actorId != null && actorId.equals(user.getId())) {
-            throw new ApiException(HttpStatus.CONFLICT, "Нельзя отключить собственный аккаунт");
+            throw new ApiException(HttpStatus.CONFLICT, "Нельзя отключить свой аккаунт. Попросите другого администратора выполнить это действие.");
         }
     }
 
     private void preventLastActiveAdminDisable(User user) {
         if (user.getRole() == Role.ADMIN && user.getStatus() == UserStatus.ACTIVE
                 && userRepository.countByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE) <= 1) {
-            throw new ApiException(HttpStatus.CONFLICT, "Нельзя отключить последнего активного ADMIN");
+            throw new ApiException(HttpStatus.CONFLICT, "Нельзя отключить последнего активного администратора. Сначала назначьте другого активного администратора.");
         }
     }
 

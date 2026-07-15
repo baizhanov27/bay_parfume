@@ -4,6 +4,7 @@ import kz.bay.parfume.dto.common.ApiResponse;
 import kz.bay.parfume.dto.perfume.PerfumeResponse;
 import kz.bay.parfume.dto.report.CashShiftReportResponse;
 import kz.bay.parfume.dto.report.DailyReportResponse;
+import kz.bay.parfume.dto.report.PeriodReportResponse;
 import kz.bay.parfume.service.ReportService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -34,6 +35,14 @@ public class ReportController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date
     ) {
         return ApiResponse.ok(reportService.getDailyReport(date));
+    }
+
+    @GetMapping("/period")
+    public ApiResponse<PeriodReportResponse> period(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to
+    ) {
+        return ApiResponse.ok(reportService.getPeriodReport(from, to));
     }
 
     @GetMapping("/low-stock")

@@ -15,6 +15,7 @@ public record PerfumeResponse(
         Integer stockQuantity,
         Integer minStockQuantity,
         Integer maxSaleVolumeMl,
-        PerfumeStatus status
+        PerfumeStatus status,
+        String imageDataUrl
 ) {
 }

@@ -14,10 +14,24 @@ public record PerfumeRequest(
         @NotBlank @Size(max = 160) String name,
         @NotNull @Min(1) Integer volumeMl,
         @NotBlank @Size(max = 80) String sku,
-        @NotNull @DecimalMin("0.00") BigDecimal purchasePrice,
-        @NotNull @DecimalMin("0.01") BigDecimal salePrice,
+        @NotNull @DecimalMin("1.00") BigDecimal purchasePrice,
+        @NotNull @DecimalMin("1.00") BigDecimal salePrice,
         @NotNull @Min(0) Integer stockQuantity,
         @NotNull @Min(0) Integer minStockQuantity,
-        @NotNull @Min(1) @Max(5000) Integer maxSaleVolumeMl
+        @NotNull @Min(1) @Max(5000) Integer maxSaleVolumeMl,
+        @Size(max = 7200000) String imageDataUrl
 ) {
+    public PerfumeRequest(
+            String brand,
+            String name,
+            Integer volumeMl,
+            String sku,
+            BigDecimal purchasePrice,
+            BigDecimal salePrice,
+            Integer stockQuantity,
+            Integer minStockQuantity,
+            Integer maxSaleVolumeMl
+    ) {
+        this(brand, name, volumeMl, sku, purchasePrice, salePrice, stockQuantity, minStockQuantity, maxSaleVolumeMl, null);
+    }
 }

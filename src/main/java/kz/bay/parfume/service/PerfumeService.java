@@ -56,7 +56,14 @@ public class PerfumeService {
         Long actorId = SecurityUtils.currentUserIdOr(null);
         auditLogService.log(actorId, "PERFUME_CREATED", "PERFUME", saved.getId(), saved.getBrand() + " " + saved.getName());
         if (saved.getStockQuantity() > 0) {
-            stockMovementService.record(saved.getId(), saved.getStockQuantity(), "Начальный остаток", "PERFUME", saved.getId(), actorId);
+            stockMovementService.record(
+                    saved.getId(),
+                    saved.getStockQuantity(),
+                    "Начальный остаток",
+                    "PERFUME",
+                    saved.getId(),
+                    actorId
+            );
         }
         notifyIfLowStock(saved);
         return toResponse(saved);
@@ -155,14 +162,15 @@ public class PerfumeService {
         perfume.setStockQuantity(request.stockQuantity());
         perfume.setMinStockQuantity(request.minStockQuantity());
         perfume.setMaxSaleVolumeMl(request.maxSaleVolumeMl());
+        perfume.setImageDataUrl(normalizeImageDataUrl(request.imageDataUrl()));
     }
 
     private void validateRequest(PerfumeRequest request) {
-        if (request.purchasePrice().compareTo(BigDecimal.ZERO) < 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Закупочная цена не может быть отрицательной");
+        if (request.purchasePrice().compareTo(BigDecimal.ONE) < 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Закупочная цена за 1 мл должна быть не меньше 1 ⃀");
         }
-        if (request.salePrice().compareTo(BigDecimal.ZERO) <= 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Цена продажи за 1 мл должна быть больше нуля");
+        if (request.salePrice().compareTo(BigDecimal.ONE) < 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Цена продажи за 1 мл должна быть не меньше 1 ⃀");
         }
         if (request.volumeMl() < 1) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Объём флакона должен быть больше нуля");
@@ -173,6 +181,23 @@ public class PerfumeService {
         if (request.maxSaleVolumeMl() < 1 || request.maxSaleVolumeMl() > 5000) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Максимальный объём продажи должен быть от 1 до 5000 мл");
         }
+        validateImageDataUrl(request.imageDataUrl());
+    }
+
+    private void validateImageDataUrl(String imageDataUrl) {
+        if (imageDataUrl == null || imageDataUrl.isBlank()) {
+            return;
+        }
+        if (!imageDataUrl.startsWith("data:image/")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Фото должно быть изображением");
+        }
+        if (imageDataUrl.length() > 7_200_000) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Фото слишком большое. Загрузите изображение до 5 МБ");
+        }
+    }
+
+    private String normalizeImageDataUrl(String imageDataUrl) {
+        return imageDataUrl == null || imageDataUrl.isBlank() ? null : imageDataUrl.trim();
     }
 
     private void notifyIfLowStock(Perfume perfume) {
@@ -193,7 +218,8 @@ public class PerfumeService {
                 perfume.getStockQuantity(),
                 perfume.getMinStockQuantity(),
                 perfume.getMaxSaleVolumeMl(),
-                perfume.getStatus()
+                perfume.getStatus(),
+                perfume.getImageDataUrl()
         );
     }
 }

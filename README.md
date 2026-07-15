@@ -128,6 +128,20 @@ Backend всё равно запускается отдельно:
 
 Локальные `.env` и `.env.server` не должны попадать в git, архивы и Docker build context. В репозитории оставляются только `.env.example` и `.env.server.example`.
 
+Release-архив создавайте только проверяемыми скриптами из чистого commit:
+
+```powershell
+.\scripts\create-release-archive.ps1
+```
+
+или:
+
+```bash
+./scripts/create-release-archive.sh
+```
+
+Подробности и процедура ротации случайно раскрытых credentials: [`docs/SECURE_RELEASE_ARCHIVE.md`](docs/SECURE_RELEASE_ARCHIVE.md).
+
 Для production укажи:
 
 ```env
