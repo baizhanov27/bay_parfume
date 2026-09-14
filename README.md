@@ -17,9 +17,18 @@ BAY-parfume-v2-architecture
 
 Backend — Spring Boot 3.4 + Java 21 + PostgreSQL + Liquibase.
 
+Код организован по бизнес-модулям в `kz.bay.parfume.modules`: `identity`, `inventory`,
+`sales`, `cash`, `expenses`, `reports`, `audit`, `settings`. Внутри модулей выделены
+`api`, `dto`, `application`, `domain`, `persistence`. Telegram вынесен в
+`integration.telegram`, инфраструктура — в `platform`, общие контракты — в `shared`.
+Границы слоёв проверяются ArchUnit при `mvn test`.
+
 ## Frontend
 
 Frontend находится в `frontend/` и запускается через Vite.
+
+Расчёты корзины и каталог выделены в `src/features`, форматирование и иконки — в
+`src/shared`. Направление импортов и поведение расчётов проверяются через `npm test`.
 
 Текущие порты:
 

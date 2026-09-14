@@ -574,3 +574,22 @@ databaseChangeLog:
             columns:
               - column: { name: trader_id }
               - column: { name: idempotency_key }
+
+  - changeSet:
+      id: 017-mixed-payment-breakdown
+      author: codex
+      changes:
+        - sql:
+            dbms: postgresql
+            sql: |
+              ALTER TABLE sales ADD COLUMN IF NOT EXISTS cash_amount NUMERIC(14, 2) NOT NULL DEFAULT 0;
+              ALTER TABLE sales ADD COLUMN IF NOT EXISTS non_cash_amount NUMERIC(14, 2) NOT NULL DEFAULT 0;
+              UPDATE sales
+              SET cash_amount = CASE WHEN payment_method = 'CASH' THEN total_amount ELSE 0 END,
+                  non_cash_amount = CASE WHEN payment_method = 'CASH' THEN 0 ELSE total_amount END;
+              ALTER TABLE sales DROP CONSTRAINT IF EXISTS chk_sales_payment_allocation;
+              ALTER TABLE sales ADD CONSTRAINT chk_sales_payment_allocation CHECK (
+                  cash_amount >= 0
+                  AND non_cash_amount >= 0
+                  AND cash_amount + non_cash_amount = total_amount
+              );

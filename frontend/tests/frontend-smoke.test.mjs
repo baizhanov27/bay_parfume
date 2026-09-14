@@ -43,3 +43,32 @@ test('sale requests use an idempotency key to prevent duplicate stock write-off'
   assert.match(appSource, /"Idempotency-Key": idempotencyKey/);
   assert.match(apiSource, /post: \(path, body, options = \{\}\)/);
 });
+
+test('mixed payment requires matching cash and non-cash amounts before checkout', () => {
+  assert.match(appSource, /id="mixed-payment-form"/);
+  assert.match(appSource, /name="cashAmount"/);
+  assert.match(appSource, /name="nonCashAmount"/);
+  assert.match(appSource, /Math\.round\(\(cashAmount \+ nonCashAmount\) \* 100\)/);
+  assert.match(appSource, /submitSale\(\{ cashAmount, nonCashAmount \}\)/);
+});
+
+test('registration notifications are independent, dismissible and persistent', () => {
+  assert.match(appSource, /const allRequestsPromise = apiClient\.get\("\/admin\/registrations"\)/);
+  assert.match(appSource, /data-action="dismiss-notification"/);
+  assert.match(appSource, /data-action="clear-notifications"/);
+  assert.match(appSource, /bay-dismissed-registration-notifications/);
+});
+
+test('responsive navigation and sales UX include direct pages, mobile date and profile search', () => {
+  assert.match(appSource, /data-action="page-go"/);
+  assert.match(appSource, /paginationPageTokens/);
+  assert.match(appSource, /mobile-date-chip/);
+  assert.match(appSource, /profile-sales-search/);
+  assert.match(appSource, /cart-item-type/);
+});
+
+test('period dynamics are rendered as an accessible SVG chart', () => {
+  assert.match(appSource, /function renderDailyDynamicsChart/);
+  assert.match(appSource, /class="daily-chart"/);
+  assert.match(appSource, /role="img"/);
+});

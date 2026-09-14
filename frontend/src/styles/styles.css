@@ -2412,6 +2412,450 @@ a,
   }
 }
 
+/* Responsive production flows: payments, notifications, pagination and reports */
+.mobile-date-chip {
+  display: none;
+}
+
+.cart-item {
+  position: relative;
+  padding-left: 8px;
+  border-left: 3px solid transparent;
+}
+
+.cart-item-perfume {
+  border-left-color: var(--wine);
+}
+
+.cart-item-bottle {
+  border-left-color: var(--sage);
+}
+
+.cart-item-type {
+  display: inline-flex !important;
+  width: fit-content;
+  margin: 0 0 5px !important;
+  padding: 3px 7px;
+  border-radius: 999px;
+  color: var(--wine) !important;
+  background: var(--wine-light);
+  font-size: 8px !important;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.cart-item-bottle .cart-item-type,
+.cart-item-type.bottle {
+  color: #556047 !important;
+  background: var(--sage-light);
+}
+
+.mixed-payment-body {
+  display: grid;
+  gap: 18px;
+}
+
+.mixed-payment-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--sage-light);
+}
+
+.mixed-payment-total span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.mixed-payment-total strong {
+  font-family: Georgia, serif;
+  font-size: 22px;
+}
+
+.mixed-payment-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mixed-payment-fields label {
+  display: grid;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.mixed-payment-check {
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: var(--muted);
+  background: #f5f2ef;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.mixed-payment-check.valid {
+  color: #3f6954;
+  background: var(--sage-light);
+}
+
+.mixed-payment-check.invalid {
+  color: #9b3d3d;
+  background: var(--danger-light);
+}
+
+.mixed-payment-detail {
+  margin-bottom: 16px;
+}
+
+.pagination-actions {
+  flex-wrap: nowrap;
+}
+
+.pagination-pages {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pagination-page-btn {
+  display: inline-grid;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 7px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  background: var(--card);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.pagination-page-btn:hover,
+.pagination-page-btn.active {
+  color: #fff;
+  border-color: var(--wine);
+  background: var(--wine);
+}
+
+.pagination-ellipsis {
+  min-width: 18px;
+  text-align: center;
+}
+
+.registration-panel .panel-head {
+  align-items: flex-start;
+}
+
+.registration-panel .request-row {
+  grid-template-columns: 38px minmax(0, 1fr) auto auto;
+}
+
+.registration-panel .request-copy span {
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.registration-panel .request-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.notifications-list {
+  max-height: min(56vh, 420px);
+  overflow-y: auto;
+}
+
+.notification-item {
+  grid-template-columns: 30px minmax(0, 1fr) 28px;
+  align-items: start;
+  gap: 9px;
+  padding: 11px 13px;
+}
+
+.notification-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--wine);
+  background: var(--wine-light);
+}
+
+.notification-copy {
+  min-width: 0;
+}
+
+.notification-copy strong,
+.notification-copy p,
+.notification-copy small {
+  display: block;
+  margin: 0;
+}
+
+.notification-copy strong {
+  font-size: 10px;
+}
+
+.notification-copy p {
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notification-copy small {
+  margin-top: 4px;
+  color: var(--muted-2);
+  font-size: 8px;
+}
+
+.notification-dismiss {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted-2);
+  background: transparent;
+  cursor: pointer;
+}
+
+.notification-dismiss:hover {
+  color: var(--wine);
+  background: var(--wine-light);
+}
+
+.notification-empty {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 10px;
+  padding: 20px 16px;
+}
+
+.notification-empty strong,
+.notification-empty p {
+  margin: 0;
+}
+
+.notification-empty p {
+  margin-top: 5px;
+  color: var(--muted-2);
+  font-size: 10px;
+}
+
+.notifications-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 13px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.profile-sales-filters {
+  padding: 4px 18px 14px;
+}
+
+.profile-sales-filters .table-search {
+  width: min(100%, 620px);
+}
+
+.daily-chart-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+}
+
+.daily-chart-legend {
+  display: flex;
+  gap: 18px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.daily-chart-legend span::before {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 50%;
+  content: "";
+}
+
+.daily-chart-legend .sales::before {
+  background: var(--wine);
+}
+
+.daily-chart-legend .volume::before {
+  background: var(--sage);
+}
+
+.daily-chart-legend small {
+  color: var(--muted-2);
+  font-weight: 500;
+}
+
+.daily-chart-scroll {
+  overflow-x: auto;
+}
+
+.daily-chart {
+  display: block;
+  width: 100%;
+  height: 300px;
+  color: var(--muted-2);
+  font-size: 9px;
+}
+
+.daily-chart-grid {
+  stroke: var(--line-soft);
+  stroke-width: 1;
+}
+
+.daily-chart-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3;
+}
+
+.daily-chart-line.sales {
+  stroke: var(--wine);
+}
+
+.daily-chart-line.volume {
+  stroke: var(--sage);
+}
+
+.daily-chart-point {
+  fill: #fff;
+  stroke-width: 3;
+}
+
+.daily-chart-point.sales {
+  stroke: var(--wine);
+}
+
+.daily-chart-point.volume {
+  stroke: var(--sage);
+}
+
+@media (max-width: 680px) {
+  .breadcrumb small {
+    display: none;
+  }
+
+  .breadcrumb strong {
+    font-size: 17px;
+  }
+
+  .mobile-date-chip {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 2px;
+    color: var(--muted-2);
+    font-size: 8px;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+
+  .registration-panel .panel-head {
+    gap: 5px;
+    flex-direction: column;
+  }
+
+  .registration-panel .filter-pills {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .registration-panel .request-list {
+    padding: 8px 14px 16px;
+  }
+
+  .registration-panel .request-row {
+    grid-template-columns: 38px minmax(0, 1fr);
+    grid-template-areas:
+      "avatar copy"
+      "status status"
+      "actions actions";
+    gap: 9px 10px;
+    padding: 16px 0;
+  }
+
+  .registration-panel .request-row > .avatar {
+    grid-area: avatar;
+  }
+
+  .registration-panel .request-copy {
+    grid-area: copy;
+  }
+
+  .registration-panel .request-row > .status {
+    grid-area: status;
+    justify-self: start;
+  }
+
+  .registration-panel .request-actions {
+    display: grid;
+    grid-area: actions;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .registration-panel .request-actions .btn:only-child {
+    grid-column: 1 / -1;
+  }
+
+  .pagination-actions {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .pagination-pages {
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .pagination-page-btn {
+    min-width: 28px;
+    padding: 0 5px;
+  }
+
+  .mixed-payment-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .daily-chart-legend {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .daily-chart {
+    height: 260px;
+  }
+}
+
 @media (max-width: 420px) {
   .product-grid {
     grid-template-columns: 1fr;
@@ -4173,5 +4617,25 @@ a,
   .table-scroll table,
   .inventory-table-wrap table {
     min-width: 720px;
+  }
+}
+
+/* Keep responsive controls authoritative over earlier component defaults. */
+.pagination-actions {
+  flex-wrap: nowrap;
+}
+
+.cart-item-type {
+  margin: 0 0 5px !important;
+}
+
+@media (max-width: 680px) {
+  .registration-panel .request-actions {
+    grid-column: auto;
+  }
+
+  .pagination-actions {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
 }
