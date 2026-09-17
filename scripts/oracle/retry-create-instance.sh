@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+trap 'status=$?; echo "Provisioning failed at line $LINENO (exit $status)." >&2' ERR
 
 : "${OCI_COMPARTMENT_ID:?OCI_COMPARTMENT_ID is required}"
 : "${OCI_TENANCY_ID:?OCI_TENANCY_ID is required}"
@@ -18,6 +19,7 @@ existing_instance_id="$({
     --query "data[?\"lifecycle-state\"!='TERMINATED'].id | [0]" \
     --raw-output
 } 2>/dev/null || true)"
+echo "Checked for an existing instance."
 
 if [[ -n "$existing_instance_id" && "$existing_instance_id" != "null" ]]; then
   echo "Instance already exists: $existing_instance_id"
@@ -40,6 +42,7 @@ if [[ -z "$vcn_id" || "$vcn_id" == "null" ]]; then
     --wait-for-state AVAILABLE)"
   vcn_id="$(jq -r '.data.id' <<<"$vcn_json")"
 fi
+echo "VCN is ready."
 
 route_table_id="$(oci network vcn get \
   --vcn-id "$vcn_id" \
@@ -64,12 +67,14 @@ if [[ -z "$igw_id" || "$igw_id" == "null" ]]; then
     --query data.id \
     --raw-output)"
 fi
+echo "Internet gateway is ready."
 
 route_rules="$(jq -cn --arg igw "$igw_id" '[{destination:"0.0.0.0/0",destinationType:"CIDR_BLOCK",networkEntityId:$igw}]')"
 oci network route-table update \
   --rt-id "$route_table_id" \
   --route-rules "$route_rules" \
   --force >/dev/null
+echo "Public route is ready."
 
 subnet_id="$(oci network subnet list \
   --compartment-id "$OCI_COMPARTMENT_ID" \
@@ -92,6 +97,7 @@ if [[ -z "$subnet_id" || "$subnet_id" == "null" ]]; then
     --query data.id \
     --raw-output)"
 fi
+echo "Subnet is ready."
 
 nsg_id="$(oci network nsg list \
   --compartment-id "$OCI_COMPARTMENT_ID" \
@@ -119,6 +125,7 @@ if [[ -z "$nsg_id" || "$nsg_id" == "null" ]]; then
     --network-security-group-id "$nsg_id" \
     --security-rules "$ingress_rules" >/dev/null
 fi
+echo "Network security group is ready."
 
 image_id="$(oci compute image list \
   --compartment-id "$OCI_TENANCY_ID" \
@@ -129,6 +136,7 @@ image_id="$(oci compute image list \
   --all \
   --query "data[?contains(\"display-name\", '24.04') && contains(\"display-name\", 'aarch64')].id | [0]" \
   --raw-output)"
+echo "Checked for a compatible boot image."
 
 if [[ -z "$image_id" || "$image_id" == "null" ]]; then
   echo "No compatible Ubuntu 24.04 aarch64 image found." >&2
@@ -139,6 +147,7 @@ mapfile -t availability_domains < <(oci iam availability-domain list \
   --compartment-id "$OCI_TENANCY_ID" \
   --query 'data[].name' \
   --raw-output | jq -r '.[]')
+echo "Loaded ${#availability_domains[@]} availability domains."
 
 ssh_key_file="$(mktemp)"
 trap 'rm -f "$ssh_key_file"' EXIT
