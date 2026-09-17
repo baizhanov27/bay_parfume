@@ -184,7 +184,7 @@ for availability_domain in "${availability_domains[@]}"; do
     exit 0
   fi
 
-  if grep -qi 'Out of capacity' <<<"$launch_output"; then
+  if grep -Eqi 'Out of (host )?capacity' <<<"$launch_output"; then
     echo "No capacity in $availability_domain."
     continue
   fi
