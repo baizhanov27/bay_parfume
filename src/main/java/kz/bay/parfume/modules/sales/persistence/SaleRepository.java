@@ -13,7 +13,7 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
 
     List<Sale> findAllByTraderIdOrderByCreatedAtDesc(Long traderId);
 
-    List<Sale> findAllByCreatedAtBetweenOrderByCreatedAtDesc(OffsetDateTime start, OffsetDateTime end);
+    List<Sale> findAllByCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtDesc(OffsetDateTime start, OffsetDateTime end);
 
     List<Sale> findAllByShiftId(Long shiftId);
 

@@ -48,10 +48,50 @@ class ExpenseServiceTest {
     private ExpenseService expenseService;
 
     @Test
+    void rejectsExpenseAfterShiftClosedWithoutSaving() {
+        CashShift shift = new CashShift();
+        shift.setStatus(CashShiftStatus.CLOSED);
+        when(cashShiftRepository.findByIdForUpdate(44L)).thenReturn(Optional.of(shift));
+        try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
+            security.when(SecurityUtils::requireCurrentUserId).thenReturn(9L);
+            assertThatThrownBy(() -> expenseService.create(new ExpenseRequest("A", "B", BigDecimal.TEN, null,
+                    ExpenseRequest.FundingSource.CASH_SHIFT, 44L))).isInstanceOf(ApiException.class);
+        }
+        verifyNoInteractions(expenseRepository, auditLogService, notifications);
+    }
+
+    @Test
+    void externalExpenseNeverAttachesAnOpenShift() {
+        when(expenseRepository.save(any())).thenAnswer(call -> call.getArgument(0));
+        try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
+            security.when(SecurityUtils::requireCurrentUserId).thenReturn(9L);
+            var response = expenseService.create(new ExpenseRequest("A", "B", BigDecimal.TEN, null,
+                    ExpenseRequest.FundingSource.EXTERNAL, null));
+            assertThat(response.cashShiftId()).isNull();
+        }
+        verifyNoInteractions(cashShiftRepository);
+    }
+
+    @Test
+    void rejectsAmbiguousFundingSource() {
+        try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
+            security.when(SecurityUtils::requireCurrentUserId).thenReturn(9L);
+            for (var source : ExpenseRequest.FundingSource.values()) {
+                Long id = source == ExpenseRequest.FundingSource.EXTERNAL ? 44L : null;
+                assertThatThrownBy(() -> expenseService.create(new ExpenseRequest("A", "B", BigDecimal.TEN, null, source, id)))
+                        .isInstanceOf(ApiException.class);
+            }
+        }
+        verifyNoInteractions(cashShiftRepository, expenseRepository, auditLogService, notifications);
+    }
+
+    @Test
     void create_attachesCurrentOpenShiftWritesAuditAndNotifiesAdmins() {
         CashShift shift = new CashShift();
         shift.setId(44L);
-        when(cashShiftRepository.findFirstByOpenedByUserIdAndStatusOrderByOpenedAtDesc(9L, CashShiftStatus.OPEN)).thenReturn(Optional.of(shift));
+        shift.setStatus(CashShiftStatus.OPEN);
+        shift.setOpenedByUserId(22L);
+        when(cashShiftRepository.findByIdForUpdate(44L)).thenReturn(Optional.of(shift));
         when(expenseRepository.save(any(Expense.class))).thenAnswer(invocation -> {
             Expense expense = invocation.getArgument(0);
             expense.setId(12L);
@@ -65,7 +105,7 @@ class ExpenseServiceTest {
                     "  Аренда  ",
                     "  Операционный  ",
                     new BigDecimal("1500.129"),
-                    "июль"
+                    "июль", ExpenseRequest.FundingSource.CASH_SHIFT, 44L
             ));
 
             assertThat(response.id()).isEqualTo(12L);
@@ -75,7 +115,7 @@ class ExpenseServiceTest {
             assertThat(response.createdByUserId()).isEqualTo(9L);
             assertThat(response.cashShiftId()).isEqualTo(44L);
             verify(auditLogService).log(9L, "EXPENSE_CREATED", "EXPENSE", 12L, "Аренда — 1500.13");
-            verify(notifications).notifyAdmins("Добавлен расход: Аренда — 1500.13 ⃀");
+            verify(notifications).notifyAdmins("Добавлен расход: Аренда — 1500.13 сом");
         }
     }
 

@@ -23,12 +23,15 @@ public class SettingsService {
     private static final String MAX_SALE_DISCOUNT_PERCENT_KEY = "sales.maxDiscountPercent";
     private static final BigDecimal DEFAULT_MAX_SALE_DISCOUNT_PERCENT = new BigDecimal("20.00");
 
+    @org.springframework.beans.factory.annotation.Value("${app.business-time-zone:Asia/Bishkek}")
+    private String businessTimeZone = "Asia/Bishkek";
+
     private final AppSettingRepository appSettingRepository;
     private final AuditLogService auditLogService;
 
     @Transactional(readOnly = true)
     public SalesSettingsResponse getSalesSettings() {
-        return new SalesSettingsResponse(getMaxSaleDiscountPercent());
+        return new SalesSettingsResponse(getMaxSaleDiscountPercent(), businessTimeZone);
     }
 
     @Transactional(readOnly = true)
@@ -52,7 +55,7 @@ public class SettingsService {
         setting.setUpdatedAt(OffsetDateTime.now());
         appSettingRepository.save(setting);
         auditLogService.log(actorUserId, "SETTINGS_UPDATED", "APP_SETTING", setting.getId(), "maxSaleDiscountPercent=" + maxDiscount);
-        return new SalesSettingsResponse(maxDiscount);
+        return new SalesSettingsResponse(maxDiscount, businessTimeZone);
     }
 
     private BigDecimal parsePercent(String value) {

@@ -46,8 +46,10 @@ public class TestDataSeeder implements CommandLineRunner {
 
     private static final String MARKER_ACTION = "TEST_DATA_SEEDED_ML_UI_V2";
     private static final String MARKER_ENTITY_TYPE = "SYSTEM";
-    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Bishkek");
+    @org.springframework.beans.factory.annotation.Value("${app.business-time-zone:Asia/Bishkek}")
+    private String businessTimeZone = "Asia/Bishkek";
 
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
     private final UserRepository userRepository;
     private final PerfumeRepository perfumeRepository;
     private final BottleRepository bottleRepository;
@@ -68,9 +70,9 @@ public class TestDataSeeder implements CommandLineRunner {
             log.info("Test data seeding skipped: APP_SEED_TEST_DATA=false");
             return;
         }
-        ensureBottleTestData();
+        jdbcTemplate.execute("SELECT pg_advisory_xact_lock(4342105, 2)");
         if (auditLogRepository.existsByActionAndEntityType(MARKER_ACTION, MARKER_ENTITY_TYPE)) {
-            log.info("Full test data seeding skipped: marker already exists; bottle test data ensured");
+            log.info("Full test data seeding skipped: marker already exists");
             return;
         }
 
@@ -79,6 +81,9 @@ public class TestDataSeeder implements CommandLineRunner {
         User trader = findActiveUser(Role.TRADER)
                 .orElseThrow(() -> new IllegalStateException("Cannot seed test data: active TRADER user not found"));
 
+        if (perfumeRepository.findBySkuIgnoreCase("BAY-SEED-001").isPresent()) {
+            throw new IllegalStateException("Seed sale fixture already exists without marker; use a clean demo database");
+        }
         Perfume sauvage = activePerfume("BAY-SEED-001", "Dior", "Sauvage EDT", 100, "6500.00", "8500.00", 240, 30, 500);
         activePerfume("BAY-SEED-002", "Chanel", "Bleu de Chanel EDP", 100, "7800.00", "10500.00", 180, 40, 400);
         activePerfume("BAY-SEED-003", "Tom Ford", "Ombre Leather EDP", 50, "9800.00", "13500.00", 18, 25, 200);
@@ -90,7 +95,7 @@ public class TestDataSeeder implements CommandLineRunner {
         activeBottle("BTL-030", "Флакончик 30 мл", 30, "60.00", "120.00", 35, 10);
         activeBottle("BTL-050", "Флакончик 50 мл", 50, "80.00", "160.00", 20, 5);
 
-        OffsetDateTime now = OffsetDateTime.now(BUSINESS_ZONE);
+        OffsetDateTime now = OffsetDateTime.now(ZoneId.of(businessTimeZone));
         CashShift shift = createClosedShift(trader.getId(), now);
         Sale sale = createSale(shift.getId(), trader.getId(), sauvage, now.minusHours(2));
         createExpense(admin.getId(), shift.getId(), now.minusMinutes(90));
@@ -117,6 +122,8 @@ public class TestDataSeeder implements CommandLineRunner {
                                   int stockQuantity,
                                   int minStockQuantity,
                                   int maxSaleVolumeMl) {
+        var existing = perfumeRepository.findBySkuIgnoreCase(sku);
+        if (existing.isPresent()) return existing.get();
         Perfume perfume = findOrCreatePerfume(sku, brand, name, volumeMl, purchasePrice, salePrice, stockQuantity, minStockQuantity, maxSaleVolumeMl);
         perfume.setStatus(PerfumeStatus.ACTIVE);
         return perfumeRepository.save(perfume);
@@ -131,6 +138,8 @@ public class TestDataSeeder implements CommandLineRunner {
                                     int stockQuantity,
                                     int minStockQuantity,
                                     int maxSaleVolumeMl) {
+        var existing = perfumeRepository.findBySkuIgnoreCase(sku);
+        if (existing.isPresent()) return existing.get();
         Perfume perfume = findOrCreatePerfume(sku, brand, name, volumeMl, purchasePrice, salePrice, stockQuantity, minStockQuantity, maxSaleVolumeMl);
         perfume.setStatus(PerfumeStatus.ARCHIVED);
         return perfumeRepository.save(perfume);
@@ -153,7 +162,7 @@ public class TestDataSeeder implements CommandLineRunner {
                     return created;
                 });
 
-        int oldStock = perfume.getId() == null || perfume.getStockQuantity() == null ? 0 : perfume.getStockQuantity();
+        BigDecimal oldStock = perfume.getId() == null || perfume.getStockQuantity() == null ? BigDecimal.ZERO : perfume.getStockQuantity();
         perfume.setBrand(brand);
         perfume.setName(name);
         perfume.setVolumeMl(volumeMl);
@@ -164,20 +173,13 @@ public class TestDataSeeder implements CommandLineRunner {
         perfume.setMaxSaleVolumeMl(maxSaleVolumeMl);
 
         Perfume saved = perfumeRepository.save(perfume);
-        int delta = stockQuantity - oldStock;
-        if (delta != 0) {
+        BigDecimal delta = BigDecimal.valueOf(stockQuantity).subtract(oldStock);
+        if (delta.signum() != 0) {
             createStockMovement(saved.getId(), delta, "Обновление тестовых остатков для ручной проверки", "TEST_DATA", saved.getId(), null);
         }
         return saved;
     }
 
-
-    private void ensureBottleTestData() {
-        activeBottle("BTL-005", "Флакончик 5 мл", 5, "20.00", "50.00", 120, 20);
-        activeBottle("BTL-010", "Флакончик 10 мл", 10, "30.00", "70.00", 90, 20);
-        activeBottle("BTL-030", "Флакончик 30 мл", 30, "60.00", "120.00", 35, 10);
-        activeBottle("BTL-050", "Флакончик 50 мл", 50, "80.00", "160.00", 20, 5);
-    }
 
     private Bottle activeBottle(String sku,
                                 String name,
@@ -186,6 +188,8 @@ public class TestDataSeeder implements CommandLineRunner {
                                 String salePrice,
                                 int stockQuantity,
                                 int minStockQuantity) {
+        var existing = bottleRepository.findBySkuIgnoreCase(sku);
+        if (existing.isPresent()) return existing.get();
         Bottle bottle = bottleRepository.findBySkuIgnoreCase(sku)
                 .orElseGet(() -> {
                     Bottle created = new Bottle();
@@ -208,6 +212,7 @@ public class TestDataSeeder implements CommandLineRunner {
 
         CashShift shift = new CashShift();
         shift.setOpenedByUserId(traderId);
+        shift.setBusinessDate(openedAt.atZoneSameInstant(ZoneId.of(businessTimeZone)).toLocalDate());
         shift.setDailyShiftNumber(nextDailyShiftNumber(openedAt));
         shift.setClosedByUserId(traderId);
         shift.setStatus(CashShiftStatus.CLOSED);
@@ -219,17 +224,14 @@ public class TestDataSeeder implements CommandLineRunner {
     }
 
     private int nextDailyShiftNumber(OffsetDateTime openedAt) {
-        OffsetDateTime dayStart = openedAt
-                .atZoneSameInstant(BUSINESS_ZONE)
-                .toLocalDate()
-                .atStartOfDay(BUSINESS_ZONE)
-                .toOffsetDateTime();
-        OffsetDateTime dayEnd = dayStart.plusDays(1);
-        return cashShiftRepository.findMaxDailyShiftNumber(dayStart, dayEnd) + 1;
+        return cashShiftRepository.findMaxDailyShiftNumber(openedAt.atZoneSameInstant(ZoneId.of(businessTimeZone)).toLocalDate()) + 1;
     }
 
     private Sale createSale(Long shiftId, Long traderId, Perfume perfume, OffsetDateTime createdAt) {
-        int soldMl = 10;
+        int soldMl = Math.min(10, perfume.getStockQuantity().divide(new BigDecimal("0.6"), 0, java.math.RoundingMode.DOWN).intValue());
+        if (soldMl < 1 || perfume.getStatus() != PerfumeStatus.ACTIVE) {
+            throw new IllegalStateException("Seed fixture conflicts with existing perfume; use a clean demo database");
+        }
         BigDecimal saleTotal = perfume.getSalePrice().multiply(BigDecimal.valueOf(soldMl));
 
         Sale sale = new Sale();
@@ -240,20 +242,25 @@ public class TestDataSeeder implements CommandLineRunner {
         sale.setDiscountPercent(BigDecimal.ZERO);
         sale.setDiscountAmount(BigDecimal.ZERO);
         sale.setTotalAmount(saleTotal);
+        sale.setCashAmount(saleTotal);
+        sale.setNonCashAmount(BigDecimal.ZERO);
         sale.setCreatedAt(createdAt);
         Sale savedSale = saleRepository.save(sale);
 
         SaleItem item = new SaleItem();
         item.setSaleId(savedSale.getId());
+        item.setItemType(SaleItemType.PERFUME);
         item.setPerfumeId(perfume.getId());
         item.setQuantity(soldMl);
         item.setUnitPrice(perfume.getSalePrice());
-        item.setPurchasePriceAtSale(perfume.getPurchasePrice());
+        item.setPurchasePriceAtSale(perfume.getPurchasePrice().multiply(new BigDecimal("0.6")));
+        item.setOilMl(BigDecimal.valueOf(soldMl).multiply(new BigDecimal("0.6")));
+        item.setWaterMl(BigDecimal.valueOf(soldMl).multiply(new BigDecimal("0.4")));
         saleItemRepository.save(item);
 
-        perfume.setStockQuantity(perfume.getStockQuantity() - soldMl);
+        perfume.setStockQuantity(perfume.getStockQuantity().subtract(item.getOilMl()));
         perfumeRepository.save(perfume);
-        createStockMovement(perfume.getId(), -soldMl, "Тестовая продажа 10 мл", "SALE", savedSale.getId(), traderId);
+        createStockMovement(perfume.getId(), item.getOilMl().negate(), "Тестовая продажа 10 мл", "SALE", savedSale.getId(), traderId);
         createAudit(traderId, "TEST_SALE_CREATED", "SALE", savedSale.getId(), "Тестовая продажа для ручной проверки кассы и отчётов");
         return savedSale;
     }
@@ -280,7 +287,7 @@ public class TestDataSeeder implements CommandLineRunner {
         createAudit(shift.getClosedByUserId(), "TEST_CASH_SHIFT_CLOSED", "CASH_SHIFT", shift.getId(), "Тестовая закрытая смена для ручной проверки отчётов");
     }
 
-    private void createStockMovement(Long perfumeId, Integer delta, String reason, String sourceType, Long sourceId, Long actorId) {
+    private void createStockMovement(Long perfumeId, BigDecimal delta, String reason, String sourceType, Long sourceId, Long actorId) {
         StockMovement movement = new StockMovement();
         movement.setPerfumeId(perfumeId);
         movement.setDelta(delta);

@@ -19,6 +19,6 @@ public class AuditLogController {
 
     @GetMapping
     public ApiResponse<List<AuditLogResponse>> findAll() {
-        return ApiResponse.ok(auditLogService.findAll());
+        throw new kz.bay.parfume.shared.exception.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "Используйте /api/workspace/audit с page и size");
     }
 }

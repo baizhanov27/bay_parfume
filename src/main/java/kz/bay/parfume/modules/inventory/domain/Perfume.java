@@ -18,6 +18,10 @@ import java.math.BigDecimal;
 @Table(name = "perfumes")
 public class Perfume extends BaseAuditableEntity {
 
+    @jakarta.persistence.Version
+    @Column(nullable = false)
+    private long version;
+
     @Column(nullable = false)
     private String brand;
 
@@ -39,8 +43,11 @@ public class Perfume extends BaseAuditableEntity {
     @Column(nullable = false)
     private BigDecimal salePrice;
 
-    @Column(nullable = false)
-    private Integer stockQuantity;
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal stockQuantity;
+
+    public void setStockQuantity(BigDecimal value) { this.stockQuantity = value; }
+    public void setStockQuantity(int value) { this.stockQuantity = BigDecimal.valueOf(value); }
 
     @Column(nullable = false)
     private Integer minStockQuantity;

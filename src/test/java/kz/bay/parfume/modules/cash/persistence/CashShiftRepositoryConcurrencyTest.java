@@ -13,9 +13,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -31,20 +28,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Testcontainers(disabledWithoutDocker = true)
+@org.junit.jupiter.api.condition.EnabledIf("kz.bay.parfume.support.PostgresTestDatabase#available")
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class CashShiftRepositoryConcurrencyTest {
 
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
     @DynamicPropertySource
     static void configurePostgres(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-        registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
-        registry.add("spring.liquibase.enabled", () -> "true");
+        kz.bay.parfume.support.PostgresTestDatabase.configure(registry);
     }
 
     @Autowired
@@ -126,9 +117,9 @@ class CashShiftRepositoryConcurrencyTest {
             return jdbcTemplate.queryForObject(
                     """
                     insert into cash_shifts (
-                        opened_by_user_id, daily_shift_number, status, opening_cash, opened_at
+                        opened_by_user_id, daily_shift_number, status, opening_cash, opened_at, business_date
                     )
-                    values (?, ?, ?, ?, ?)
+                    values (?, ?, ?, ?, ?, CURRENT_DATE)
                     returning id
                     """,
                     Long.class,

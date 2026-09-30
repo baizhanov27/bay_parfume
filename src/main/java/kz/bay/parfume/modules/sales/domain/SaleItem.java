@@ -37,6 +37,12 @@ public class SaleItem extends BaseEntity {
     @Column(nullable = false)
     private BigDecimal unitPrice;
 
-    @Column(nullable = false)
+    @Column(nullable = false, precision = 16, scale = 4)
     private BigDecimal purchasePriceAtSale;
+
+    @Column(precision = 12, scale = 2)
+    private BigDecimal oilMl;
+
+    @Column(precision = 12, scale = 2)
+    private BigDecimal waterMl;
 }

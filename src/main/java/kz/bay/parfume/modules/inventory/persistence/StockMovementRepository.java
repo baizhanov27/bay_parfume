@@ -7,5 +7,7 @@ import java.util.List;
 
 public interface StockMovementRepository extends JpaRepository<StockMovement, Long> {
 
+    org.springframework.data.domain.Page<StockMovement> findAllByPerfumeIdOrderByCreatedAtDesc(Long perfumeId, org.springframework.data.domain.Pageable pageable);
+
     List<StockMovement> findAllByPerfumeIdOrderByCreatedAtDesc(Long perfumeId);
 }

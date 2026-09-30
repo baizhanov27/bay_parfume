@@ -18,6 +18,10 @@ import java.math.BigDecimal;
 @Table(name = "bottles")
 public class Bottle extends BaseAuditableEntity {
 
+    @jakarta.persistence.Version
+    @Column(nullable = false)
+    private long version;
+
     @Column(nullable = false)
     private String name;
 

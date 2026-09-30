@@ -13,8 +13,8 @@ public record BottleRequest(
         @NotBlank @Size(max = 160) String name,
         @NotNull @Min(1) @Max(5000) Integer volumeMl,
         @NotBlank @Size(max = 80) String sku,
-        @NotNull @DecimalMin("1.00") BigDecimal purchasePrice,
-        @NotNull @DecimalMin("1.00") BigDecimal salePrice,
+        @NotNull @DecimalMin("1.00") @jakarta.validation.constraints.Digits(integer = 12, fraction = 2) BigDecimal purchasePrice,
+        @NotNull @DecimalMin("1.00") @jakarta.validation.constraints.Digits(integer = 12, fraction = 2) BigDecimal salePrice,
         @NotNull @Min(0) Integer stockQuantity,
         @NotNull @Min(0) Integer minStockQuantity,
         @Size(max = 7200000) String imageDataUrl

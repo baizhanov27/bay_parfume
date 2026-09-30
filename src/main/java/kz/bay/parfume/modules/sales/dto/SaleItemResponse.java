@@ -16,6 +16,8 @@ public record SaleItemResponse(
         BigDecimal lineTotal,
         SaleItemType itemType,
         Long bottleId,
-        String unitLabel
+        String unitLabel,
+        BigDecimal oilMl,
+        BigDecimal waterMl
 ) {
 }

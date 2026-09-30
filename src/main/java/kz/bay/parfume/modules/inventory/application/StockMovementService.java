@@ -19,10 +19,15 @@ public class StockMovementService {
 
     @Transactional
     public StockMovementResponse record(Long perfumeId, Integer delta, String reason, String sourceType, Long sourceId, Long actorUserId) {
+        return record(perfumeId, delta == null ? null : java.math.BigDecimal.valueOf(delta), reason, sourceType, sourceId, actorUserId);
+    }
+
+    @Transactional
+    public StockMovementResponse record(Long perfumeId, java.math.BigDecimal delta, String reason, String sourceType, Long sourceId, Long actorUserId) {
         if (perfumeId == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Не указан парфюм для движения склада");
         }
-        if (delta == null || delta == 0) {
+        if (delta == null || delta.signum() == 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Изменение остатка не может быть нулевым");
         }
 
@@ -44,6 +49,13 @@ public class StockMovementService {
                 .toList();
     }
 
+    public record HistoryPage(List<StockMovementResponse> items,long total,int page,int size) {}
+    @Transactional(readOnly=true)
+    public HistoryPage history(Long id,int page,int size) {
+        if(page<0||page>100000||size<1||size>100)throw new ApiException(HttpStatus.BAD_REQUEST,"Недопустимая страница");
+        var result=stockMovementRepository.findAllByPerfumeIdOrderByCreatedAtDesc(id,org.springframework.data.domain.PageRequest.of(page,size));
+        return new HistoryPage(result.getContent().stream().map(this::toResponse).toList(),result.getTotalElements(),page,size);
+    }
     private String normalize(String value, String fallback, int maxLength) {
         String normalized = value == null || value.isBlank() ? fallback : value.trim();
         return normalized.length() <= maxLength ? normalized : normalized.substring(0, maxLength);

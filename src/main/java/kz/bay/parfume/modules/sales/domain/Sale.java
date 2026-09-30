@@ -28,6 +28,9 @@ public class Sale extends BaseEntity {
     @Column(length = 64)
     private String idempotencyKey;
 
+    @Column(length = 64)
+    private String requestHash;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private PaymentMethod paymentMethod;

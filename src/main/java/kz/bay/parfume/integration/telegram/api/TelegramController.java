@@ -10,7 +10,7 @@ import kz.bay.parfume.integration.telegram.dto.TelegramUpdate;
 import kz.bay.parfume.shared.exception.ApiException;
 import kz.bay.parfume.platform.security.RateLimitService;
 import kz.bay.parfume.modules.identity.application.RegistrationService;
-import kz.bay.parfume.integration.telegram.application.TelegramUpdateRouter;
+import kz.bay.parfume.integration.telegram.application.TelegramInbox;
 import kz.bay.parfume.platform.web.RequestUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -33,7 +33,7 @@ public class TelegramController {
 
     private final RegistrationService registrationService;
     private final TelegramProperties telegramProperties;
-    private final TelegramUpdateRouter telegramUpdateRouter;
+    private final TelegramInbox telegramInbox;
     private final RateLimitService rateLimitService;
 
     @PostMapping("/registration")
@@ -55,7 +55,7 @@ public class TelegramController {
     ) {
         rateLimitService.checkTelegram(RequestUtils.clientIp(servletRequest), "webhook");
         validateWebhookSecret(webhookSecret);
-        telegramUpdateRouter.handle(update);
+        telegramInbox.accept(update);
         return ApiResponse.ok("Telegram update обработан", null);
     }
 

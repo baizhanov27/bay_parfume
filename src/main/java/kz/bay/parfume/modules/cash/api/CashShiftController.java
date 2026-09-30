@@ -31,6 +31,11 @@ public class CashShiftController {
         return ApiResponse.ok("Касса открыта", cashShiftService.open(request));
     }
 
+    @GetMapping("/{id}/balance")
+    public ApiResponse<kz.bay.parfume.modules.cash.dto.ShiftBalanceResponse> balance(@PathVariable Long id) {
+        return ApiResponse.ok(cashShiftService.getBalance(id));
+    }
+
     @PostMapping("/{id}/close")
     public ApiResponse<CashShiftResponse> close(@PathVariable Long id, @Valid @RequestBody CloseShiftRequest request) {
         return ApiResponse.ok("Касса закрыта", cashShiftService.close(id, request));

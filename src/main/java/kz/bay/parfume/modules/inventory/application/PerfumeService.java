@@ -4,6 +4,7 @@ import kz.bay.parfume.modules.audit.application.AuditLogService;
 import kz.bay.parfume.shared.notification.NotificationGateway;
 
 import kz.bay.parfume.modules.inventory.dto.PerfumeRequest;
+import kz.bay.parfume.modules.inventory.dto.PerfumeUpdateRequest;
 import kz.bay.parfume.modules.inventory.dto.PerfumeResponse;
 import kz.bay.parfume.modules.inventory.dto.StockAdjustmentRequest;
 import kz.bay.parfume.modules.inventory.dto.StockMovementResponse;
@@ -55,11 +56,12 @@ public class PerfumeService {
         Perfume perfume = new Perfume();
         applyRequest(perfume, request);
         perfume.setStatus(PerfumeStatus.ACTIVE);
+        perfume.setStockQuantity(request.stockQuantity());
         Perfume saved = perfumeRepository.save(perfume);
 
         Long actorId = SecurityUtils.currentUserIdOr(null);
         auditLogService.log(actorId, "PERFUME_CREATED", "PERFUME", saved.getId(), saved.getBrand() + " " + saved.getName());
-        if (saved.getStockQuantity() > 0) {
+        if (saved.getStockQuantity().signum() > 0) {
             stockMovementService.record(
                     saved.getId(),
                     saved.getStockQuantity(),
@@ -70,13 +72,15 @@ public class PerfumeService {
             );
         }
         notifyIfLowStock(saved);
+        perfumeRepository.flush();
         return toResponse(saved);
     }
 
     @Transactional
-    public PerfumeResponse update(Long id, PerfumeRequest request) {
+    public PerfumeResponse update(Long id, PerfumeUpdateRequest metadata) {
+        PerfumeRequest request = metadata.toMetadataRequest();
         validateRequest(request);
-        Perfume perfume = perfumeRepository.findById(id)
+        Perfume perfume = perfumeRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Парфюм не найден"));
         perfumeRepository.findBySkuIgnoreCase(request.sku())
                 .filter(existing -> !existing.getId().equals(id))
@@ -84,24 +88,31 @@ public class PerfumeService {
                     throw new ApiException(HttpStatus.CONFLICT, "Парфюм с таким SKU уже существует");
                 });
 
-        int oldStock = perfume.getStockQuantity();
         applyRequest(perfume, request);
         Perfume saved = perfumeRepository.save(perfume);
 
         Long actorId = SecurityUtils.currentUserIdOr(null);
-        int stockDelta = saved.getStockQuantity() - oldStock;
-        if (stockDelta != 0) {
-            stockMovementService.record(saved.getId(), stockDelta, "Изменение карточки парфюма", "PERFUME", saved.getId(), actorId);
-        }
         auditLogService.log(actorId, "PERFUME_UPDATED", "PERFUME", saved.getId(), saved.getBrand() + " " + saved.getName());
         notifyIfLowStock(saved);
+        perfumeRepository.flush();
         return toResponse(saved);
     }
 
 
     @Transactional
+    public PerfumeResponse updateImage(Long id, String imageDataUrl) {
+        String image = ImageDataUrlValidator.validateAndNormalize(imageDataUrl);
+        Perfume product = perfumeRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Товар не найден"));
+        product.setImageDataUrl(image);
+        perfumeRepository.save(product);
+        auditLogService.log(SecurityUtils.currentUserIdOr(null), "PERFUME_IMAGE_UPDATED", "PERFUME", id, "Фото обновлено");
+        return toResponse(product);
+    }
+
+    @Transactional
     public PerfumeResponse archive(Long id) {
-        Perfume perfume = perfumeRepository.findById(id)
+        Perfume perfume = perfumeRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Парфюм не найден"));
         if (perfume.getStatus() == PerfumeStatus.ARCHIVED) {
             return toResponse(perfume);
@@ -111,12 +122,13 @@ public class PerfumeService {
 
         Long actorId = SecurityUtils.currentUserIdOr(null);
         auditLogService.log(actorId, "PERFUME_ARCHIVED", "PERFUME", saved.getId(), saved.getBrand() + " " + saved.getName());
+        perfumeRepository.flush();
         return toResponse(saved);
     }
 
     @Transactional
     public PerfumeResponse restore(Long id) {
-        Perfume perfume = perfumeRepository.findById(id)
+        Perfume perfume = perfumeRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Парфюм не найден"));
         if (perfume.getStatus() == PerfumeStatus.ACTIVE) {
             return toResponse(perfume);
@@ -127,6 +139,7 @@ public class PerfumeService {
         Long actorId = SecurityUtils.currentUserIdOr(null);
         auditLogService.log(actorId, "PERFUME_RESTORED", "PERFUME", saved.getId(), saved.getBrand() + " " + saved.getName());
         notifyIfLowStock(saved);
+        perfumeRepository.flush();
         return toResponse(saved);
     }
 
@@ -142,17 +155,16 @@ public class PerfumeService {
     public PerfumeResponse adjustStock(Long id, StockAdjustmentRequest request) {
         Perfume perfume = perfumeRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Парфюм не найден"));
-        int nextStock = perfume.getStockQuantity() + request.delta();
-        if (nextStock < 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Остаток не может быть отрицательным");
-        }
+        BigDecimal nextStock = StockAdjustment.next(perfume.getStockQuantity(), perfume.getVersion(), request.quantity(), request.operation(), request.expectedVersion());
+        BigDecimal delta = nextStock.subtract(perfume.getStockQuantity());
         perfume.setStockQuantity(nextStock);
         Perfume saved = perfumeRepository.save(perfume);
 
         Long actorId = SecurityUtils.currentUserIdOr(null);
-        stockMovementService.record(saved.getId(), request.delta(), request.reason(), "MANUAL_ADJUSTMENT", saved.getId(), actorId);
-        auditLogService.log(actorId, "PERFUME_STOCK_ADJUSTED", "PERFUME", saved.getId(), "delta=" + request.delta() + "; reason=" + request.reason());
+        if (delta.signum() != 0) stockMovementService.record(saved.getId(), delta, request.reason(), "MANUAL_ADJUSTMENT", saved.getId(), actorId);
+        auditLogService.log(actorId, "PERFUME_STOCK_ADJUSTED", "PERFUME", saved.getId(), "delta=" + delta + "; reason=" + request.reason());
         notifyIfLowStock(saved);
+        perfumeRepository.flush();
         return toResponse(saved);
     }
 
@@ -163,18 +175,17 @@ public class PerfumeService {
         perfume.setSku(request.sku().trim().toUpperCase());
         perfume.setPurchasePrice(MoneyUtils.tenge(request.purchasePrice()));
         perfume.setSalePrice(MoneyUtils.tenge(request.salePrice()));
-        perfume.setStockQuantity(request.stockQuantity());
         perfume.setMinStockQuantity(request.minStockQuantity());
         perfume.setMaxSaleVolumeMl(request.maxSaleVolumeMl());
-        perfume.setImageDataUrl(ImageDataUrlValidator.validateAndNormalize(request.imageDataUrl()));
+        if (request.imageDataUrl() != null) perfume.setImageDataUrl(ImageDataUrlValidator.validateAndNormalize(request.imageDataUrl()));
     }
 
     private void validateRequest(PerfumeRequest request) {
         if (request.purchasePrice().compareTo(BigDecimal.ONE) < 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Закупочная цена за 1 мл должна быть не меньше 1 ⃀");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Закупочная цена за 1 мл должна быть не меньше 1 сом");
         }
         if (request.salePrice().compareTo(BigDecimal.ONE) < 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Цена продажи за 1 мл должна быть не меньше 1 ⃀");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Цена продажи за 1 мл должна быть не меньше 1 сом");
         }
         if (request.volumeMl() < 1) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Объём флакона должен быть больше нуля");
@@ -189,7 +200,7 @@ public class PerfumeService {
     }
 
     private void notifyIfLowStock(Perfume perfume) {
-        if (perfume.getStockQuantity() <= perfume.getMinStockQuantity()) {
+        if (perfume.getStockQuantity().compareTo(BigDecimal.valueOf(perfume.getMinStockQuantity())) <= 0) {
             notifications.notifyAdmins("Низкий остаток: " + perfume.getBrand() + " " + perfume.getName() + " — " + perfume.getStockQuantity() + " мл.");
         }
     }
@@ -207,7 +218,8 @@ public class PerfumeService {
                 perfume.getMinStockQuantity(),
                 perfume.getMaxSaleVolumeMl(),
                 perfume.getStatus(),
-                perfume.getImageDataUrl()
+                perfume.getImageDataUrl(),
+                perfume.getVersion()
         );
     }
 }

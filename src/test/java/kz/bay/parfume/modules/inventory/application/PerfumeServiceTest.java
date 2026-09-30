@@ -47,7 +47,7 @@ class PerfumeServiceTest {
     void update_rejectsDuplicateSkuIgnoringCase() {
         Perfume current = perfume(1L, "BAY-001", PerfumeStatus.ACTIVE);
         Perfume existing = perfume(2L, "BAY-002", PerfumeStatus.ACTIVE);
-        when(perfumeRepository.findById(1L)).thenReturn(Optional.of(current));
+        when(perfumeRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(current));
         when(perfumeRepository.findBySkuIgnoreCase("bay-002")).thenReturn(Optional.of(existing));
 
         assertThatThrownBy(() -> perfumeService.update(1L, request("bay-002")))
@@ -56,9 +56,24 @@ class PerfumeServiceTest {
     }
 
     @Test
+    void updateMetadataPreservesStockAfterInterveningSale() {
+        Perfume current = perfume(1L, "BAY-001", PerfumeStatus.ACTIVE);
+        current.setStockQuantity(80);
+        when(perfumeRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(current));
+        when(perfumeRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var response = perfumeService.update(1L, request("BAY-001"));
+
+        assertThat(response.stockQuantity()).isEqualByComparingTo("80");
+        org.mockito.Mockito.verifyNoInteractions(stockMovementService);
+        assertThat(perfumeService.updateImage(1L, null).stockQuantity()).isEqualByComparingTo("80");
+        assertThat(current.getSalePrice()).isEqualByComparingTo("2500");
+    }
+
+    @Test
     void archiveAndRestore_changesStatusAndWritesAuditLog() {
         Perfume perfume = perfume(1L, "BAY-001", PerfumeStatus.ACTIVE);
-        when(perfumeRepository.findById(1L)).thenReturn(Optional.of(perfume));
+        when(perfumeRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(perfume));
         when(perfumeRepository.save(any(Perfume.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
@@ -106,7 +121,7 @@ class PerfumeServiceTest {
             assertThat(response.purchasePrice()).isEqualByComparingTo("1000.13");
             assertThat(response.salePrice()).isEqualByComparingTo("2500.13");
             assertThat(response.status()).isEqualTo(PerfumeStatus.ACTIVE);
-            verify(stockMovementService).record(3L, 2, "Начальный остаток", "PERFUME", 3L, 42L);
+            verify(stockMovementService).record(3L, new BigDecimal("2"), "Начальный остаток", "PERFUME", 3L, 42L);
             verify(auditLogService).log(42L, "PERFUME_CREATED", "PERFUME", 3L, "BAY Noir");
             verify(notifications).notifyAdmins("Низкий остаток: BAY Noir — 2 мл.");
         }
@@ -135,7 +150,7 @@ class PerfumeServiceTest {
         perfume.setStockQuantity(1);
         when(perfumeRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(perfume));
 
-        assertThatThrownBy(() -> perfumeService.adjustStock(1L, new StockAdjustmentRequest(-2, "ошибка")))
+        assertThatThrownBy(() -> perfumeService.adjustStock(1L, new StockAdjustmentRequest(2, "WRITE_OFF", null, "ошибка")))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("Остаток не может быть отрицательным");
     }
@@ -150,10 +165,10 @@ class PerfumeServiceTest {
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
             security.when(() -> SecurityUtils.currentUserIdOr(null)).thenReturn(42L);
 
-            PerfumeResponse response = perfumeService.adjustStock(1L, new StockAdjustmentRequest(-3, "инвентаризация"));
+            PerfumeResponse response = perfumeService.adjustStock(1L, new StockAdjustmentRequest(3, "WRITE_OFF", null, "инвентаризация"));
 
-            assertThat(response.stockQuantity()).isEqualTo(2);
-            verify(stockMovementService).record(1L, -3, "инвентаризация", "MANUAL_ADJUSTMENT", 1L, 42L);
+            assertThat(response.stockQuantity()).isEqualByComparingTo("2");
+            verify(stockMovementService).record(1L, new BigDecimal("-3"), "инвентаризация", "MANUAL_ADJUSTMENT", 1L, 42L);
             verify(auditLogService).log(42L, "PERFUME_STOCK_ADJUSTED", "PERFUME", 1L, "delta=-3; reason=инвентаризация");
             verify(notifications).notifyAdmins("Низкий остаток: BAY Noir — 2 мл.");
         }
@@ -175,17 +190,16 @@ class PerfumeServiceTest {
         return perfume;
     }
 
-    private PerfumeRequest request(String sku) {
-        return new PerfumeRequest(
+    private kz.bay.parfume.modules.inventory.dto.PerfumeUpdateRequest request(String sku) {
+        return new kz.bay.parfume.modules.inventory.dto.PerfumeUpdateRequest(
                 "BAY",
                 "Noir",
                 50,
                 sku,
                 new BigDecimal("1000"),
                 new BigDecimal("2500"),
-                10,
                 2,
-                5000
+                5000, null
         );
     }
 }

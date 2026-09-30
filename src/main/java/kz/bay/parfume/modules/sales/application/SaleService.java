@@ -35,6 +35,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import kz.bay.parfume.modules.inventory.domain.InventoryLabel;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -92,15 +93,17 @@ public class SaleService {
     @Transactional
     public SaleResponse create(SaleRequest request, String rawIdempotencyKey) {
         String idempotencyKey = normalizeIdempotencyKey(rawIdempotencyKey);
+        validateUniqueItems(request);
+        String requestHash = SaleRequestFingerprint.of(request);
         AuthenticatedUser idempotencyUser = null;
         if (idempotencyKey != null) {
             idempotencyUser = SecurityUtils.requireCurrentUser();
             Sale existing = saleRepository.findByTraderIdAndIdempotencyKey(idempotencyUser.id(), idempotencyKey).orElse(null);
             if (existing != null) {
+                requireSameRequest(existing, requestHash);
                 return toResponse(existing);
             }
         }
-        validateUniqueItems(request);
         // CashShiftService.close(...) acquires the same row lock. Locking the shift
         // before checking its status serializes sale creation with shift closing.
         CashShift shift = cashShiftRepository.findByIdForUpdate(request.shiftId())
@@ -110,6 +113,7 @@ public class SaleService {
                     .findByTraderIdAndIdempotencyKey(idempotencyUser.id(), idempotencyKey)
                     .orElse(null);
             if (existingAfterLock != null) {
+                requireSameRequest(existingAfterLock, requestHash);
                 return toResponse(existingAfterLock);
             }
         }
@@ -122,6 +126,7 @@ public class SaleService {
             throw new ApiException(HttpStatus.FORBIDDEN, "TRADER может проводить продажи только в своей кассовой смене");
         }
 
+        validateConfirmedTotal(request);
         Long traderId = currentUser.id();
         BigDecimal grossTotal = BigDecimal.ZERO;
         List<String> stockNotifications = new ArrayList<>();
@@ -130,6 +135,7 @@ public class SaleService {
         sale.setShiftId(shift.getId());
         sale.setTraderId(traderId);
         sale.setIdempotencyKey(idempotencyKey);
+        sale.setRequestHash(requestHash);
         sale.setPaymentMethod(request.paymentMethod());
         sale.setCashAmount(BigDecimal.ZERO);
         sale.setNonCashAmount(BigDecimal.ZERO);
@@ -153,7 +159,7 @@ public class SaleService {
         BigDecimal maxDiscountAmount = maxDiscountAmount(grossTotal, maxDiscountPercent);
         BigDecimal discountAmount = normalizeDiscountAmount(request, grossTotal);
         if (discountAmount.compareTo(maxDiscountAmount) > 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Максимальная скидка для этой продажи — " + MoneyUtils.tenge(maxDiscountAmount) + " ⃀ (" + maxDiscountPercent.stripTrailingZeros().toPlainString() + "%)");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Максимальная скидка для этой продажи — " + MoneyUtils.tenge(maxDiscountAmount) + " сом (" + maxDiscountPercent.stripTrailingZeros().toPlainString() + "%)");
         }
         if (discountAmount.compareTo(grossTotal) > 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Скидка не может быть больше суммы продажи");
@@ -172,14 +178,46 @@ public class SaleService {
 
         auditLogService.log(traderId, "SALE_CREATED", "SALE", completedSale.getId(), "shiftId=" + shift.getId() + "; gross=" + completedSale.getGrossAmount() + "; discount=" + completedSale.getDiscountAmount() + "; total=" + completedSale.getTotalAmount());
         stockNotifications.forEach(notifications::notifyAdmins);
-        notifications.notifyAdmins("Проведена продажа. " + shiftLabel(shift)
-                + ", продавец: " + authenticatedUserDisplayName(currentUser)
-                + ", сумма: " + completedSale.getTotalAmount() + " ⃀");
         return toResponse(completedSale);
     }
 
+    private void requireSameRequest(Sale sale, String requestHash) {
+        if (!requestHash.equals(sale.getRequestHash())) {
+            throw new ApiException(HttpStatus.CONFLICT, "SALE_IDEMPOTENCY_CONFLICT", "Idempotency-Key уже использован с другим запросом");
+        }
+    }
+
+    private void validateConfirmedTotal(SaleRequest request) {
+        if (request.expectedTotal() == null || request.expectedTotal().signum() < 0
+                || request.expectedTotal().scale() > 2) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Укажите подтверждённую сумму продажи expectedTotal");
+        }
+        BigDecimal gross = BigDecimal.ZERO;
+        // Hold product locks until commit; metadata updates use these same locks.
+        for (var item : request.items()) {
+            BigDecimal price;
+            if (resolveItemType(item.itemType(), item.perfumeId(), item.bottleId()) == SaleItemType.BOTTLE) {
+                price = bottleRepository.findByIdForUpdate(item.bottleId())
+                        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Флакончик не найден"))
+                        .getSalePrice();
+            } else {
+                price = perfumeRepository.findByIdForUpdate(item.perfumeId())
+                        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Парфюм не найден"))
+                        .getSalePrice();
+            }
+            gross = gross.add(MoneyUtils.tenge(price).multiply(BigDecimal.valueOf(item.quantity())));
+            if (gross.compareTo(new BigDecimal("999999999999.99")) > 0) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Сумма продажи превышает допустимый предел");
+            }
+        }
+        BigDecimal total = gross.subtract(normalizeDiscountAmount(request, gross));
+        if (MoneyUtils.tenge(total).compareTo(request.expectedTotal()) != 0) {
+            throw new ApiException(HttpStatus.CONFLICT, "SALE_PRICE_CHANGED", "Цена изменилась. Обновите каталог и заново подтвердите сумму продажи");
+        }
+    }
+
     private String normalizeIdempotencyKey(String rawKey) {
-        if (rawKey == null || rawKey.isBlank()) {
+        if (rawKey == null) {
             return null;
         }
         String key = rawKey.trim();
@@ -202,12 +240,14 @@ public class SaleService {
         if (quantity > maxSaleVolumeMl) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "За одну продажу можно списать максимум " + maxSaleVolumeMl + " мл по SKU " + perfume.getSku());
         }
-        if (perfume.getStockQuantity() < quantity) {
+        BigDecimal oilMl = BigDecimal.valueOf(quantity).multiply(new BigDecimal("0.6"));
+        BigDecimal waterMl = BigDecimal.valueOf(quantity).subtract(oilMl);
+        if (perfume.getStockQuantity().compareTo(oilMl) < 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Недостаточно остатка в мл по SKU " + perfume.getSku());
         }
 
         BigDecimal unitPrice = MoneyUtils.tenge(perfume.getSalePrice());
-        BigDecimal purchasePrice = MoneyUtils.tenge(perfume.getPurchasePrice());
+        BigDecimal purchasePrice = perfume.getPurchasePrice().multiply(new BigDecimal("0.6"));
         BigDecimal lineTotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
 
         SaleItem item = new SaleItem();
@@ -215,16 +255,18 @@ public class SaleService {
         item.setItemType(SaleItemType.PERFUME);
         item.setPerfumeId(perfume.getId());
         item.setBottleId(null);
+        item.setOilMl(oilMl);
+        item.setWaterMl(waterMl);
         item.setQuantity(quantity);
         item.setUnitPrice(unitPrice);
         item.setPurchasePriceAtSale(purchasePrice);
         saleItemRepository.save(item);
 
-        perfume.setStockQuantity(perfume.getStockQuantity() - quantity);
+        perfume.setStockQuantity(perfume.getStockQuantity().subtract(oilMl));
         perfumeRepository.save(perfume);
-        stockMovementService.record(perfume.getId(), -quantity, "Продажа", "SALE", savedSale.getId(), traderId);
+        stockMovementService.record(perfume.getId(), oilMl.negate(), "Продажа", "SALE", savedSale.getId(), traderId);
 
-        if (perfume.getStockQuantity() <= perfume.getMinStockQuantity()) {
+        if (perfume.getStockQuantity().compareTo(BigDecimal.valueOf(perfume.getMinStockQuantity())) <= 0) {
             stockNotifications.add("Низкий остаток после продажи: " + perfume.getBrand() + " " + perfume.getName() + " — " + perfume.getStockQuantity() + " мл.");
         }
         return lineTotal;
@@ -320,10 +362,19 @@ public class SaleService {
     }
 
     private void validateUniqueItems(SaleRequest request) {
+        if (request.items() == null || request.items().isEmpty() || request.paymentMethod() == null || request.shiftId() == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Укажите смену, оплату и товары");
+        }
         HashSet<String> itemKeys = new HashSet<>();
         for (var item : request.items()) {
+            if (item == null || item.quantity() == null || item.quantity() < 1 || item.quantity() > 5000) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Количество должно быть от 1 до 5000");
+            }
             SaleItemType type = resolveItemType(item.itemType(), item.perfumeId(), item.bottleId());
             Long itemId = type == SaleItemType.BOTTLE ? item.bottleId() : item.perfumeId();
+            if (itemId == null || itemId < 1 || (type == SaleItemType.BOTTLE ? item.perfumeId() != null : item.bottleId() != null)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Тип товара не соответствует идентификатору");
+            }
             if (!itemKeys.add(type.name() + ":" + itemId)) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "Один и тот же товар нельзя передавать в продаже несколькими строками");
             }
@@ -350,14 +401,14 @@ public class SaleService {
                 .filter(item -> item.getBottleId() != null)
                 .map(SaleItem::getBottleId)
                 .toList();
-        Map<Long, Perfume> perfumesById = perfumeIds.isEmpty()
+        Map<Long, InventoryLabel> perfumesById = perfumeIds.isEmpty()
                 ? Map.of()
-                : perfumeRepository.findAllById(perfumeIds).stream()
-                .collect(Collectors.toMap(Perfume::getId, Function.identity()));
-        Map<Long, Bottle> bottlesById = bottleIds.isEmpty()
+                : perfumeRepository.findLabelsByIdIn(perfumeIds).stream()
+                .collect(Collectors.toMap(InventoryLabel::getId, Function.identity()));
+        Map<Long, InventoryLabel> bottlesById = bottleIds.isEmpty()
                 ? Map.of()
-                : bottleRepository.findAllById(bottleIds).stream()
-                .collect(Collectors.toMap(Bottle::getId, Function.identity()));
+                : bottleRepository.findLabelsByIdIn(bottleIds).stream()
+                .collect(Collectors.toMap(InventoryLabel::getId, Function.identity()));
 
         CashShift shift = cashShiftRepository.findById(sale.getShiftId()).orElse(null);
         return new SaleResponse(
@@ -426,7 +477,7 @@ public class SaleService {
                 .orElse("#" + userId);
     }
 
-    private SaleItemResponse toItemResponse(SaleItem item, Perfume perfume, Bottle bottle) {
+    private SaleItemResponse toItemResponse(SaleItem item, InventoryLabel perfume, InventoryLabel bottle) {
         BigDecimal lineTotal = item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity()));
         SaleItemType itemType = item.getItemType() == null ? SaleItemType.PERFUME : item.getItemType();
         if (itemType == SaleItemType.BOTTLE) {
@@ -442,7 +493,7 @@ public class SaleService {
                     MoneyUtils.tenge(lineTotal),
                     SaleItemType.BOTTLE,
                     item.getBottleId(),
-                    "шт"
+                    "шт", null, null
             );
         }
         return new SaleItemResponse(
@@ -457,7 +508,7 @@ public class SaleService {
                 MoneyUtils.tenge(lineTotal),
                 SaleItemType.PERFUME,
                 null,
-                "мл"
+                "мл", item.getOilMl(), item.getWaterMl()
         );
     }
 }

@@ -25,7 +25,7 @@ public class SaleController {
 
     @GetMapping
     public ApiResponse<List<SaleResponse>> findAll() {
-        return ApiResponse.ok(saleService.findAll());
+        throw new kz.bay.parfume.shared.exception.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "Используйте /api/workspace/sales с page и size");
     }
 
     @GetMapping("/{id}")
@@ -35,9 +35,13 @@ public class SaleController {
 
     @PostMapping
     public ApiResponse<SaleResponse> create(
-            @RequestHeader("Idempotency-Key") String idempotencyKey,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody SaleRequest request
     ) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new kz.bay.parfume.shared.exception.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "Idempotency-Key обязателен");
+        }
         return ApiResponse.ok("Продажа проведена", saleService.create(request, idempotencyKey));
     }
 }

@@ -22,6 +22,7 @@ public class AuditLogService {
 
     private final AuditLogRepository auditLogRepository;
     private final UserRepository userRepository;
+    private final kz.bay.parfume.shared.notification.NotificationGateway notifications;
 
     @Transactional(readOnly = true)
     public List<AuditLogResponse> findAll() {
@@ -43,15 +44,18 @@ public class AuditLogService {
         auditLogRepository.save(entry);
     }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void logSecurityFailure(Long actorUserId, String action, String entityType, Long entityId, String details) {
+        log(actorUserId, action, entityType, entityId, details);
+        if("LOGIN_DISABLED_USER".equals(action)) notifications.notifyAdmins("Попытка входа отключённого пользователя #" + actorUserId);
+    }
+
     private void enrichWithRequestContext(AuditLog entry) {
         if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) {
             return;
         }
         HttpServletRequest request = attributes.getRequest();
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        String ipAddress = forwardedFor == null || forwardedFor.isBlank()
-                ? request.getRemoteAddr()
-                : forwardedFor.split(",")[0].trim();
+        String ipAddress = request.getRemoteAddr();
         entry.setIpAddress(truncate(ipAddress, 80));
         entry.setUserAgent(truncate(request.getHeader("User-Agent"), 255));
     }

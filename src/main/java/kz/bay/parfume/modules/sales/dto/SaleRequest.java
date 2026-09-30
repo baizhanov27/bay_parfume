@@ -14,17 +14,24 @@ public record SaleRequest(
         @NotNull Long shiftId,
         @NotNull PaymentMethod paymentMethod,
         @DecimalMin(value = "0.00", message = "Скидка не может быть отрицательной")
-        BigDecimal discountAmount,
+        @jakarta.validation.constraints.Digits(integer = 12, fraction = 2) BigDecimal discountAmount,
         @Deprecated
         @DecimalMin(value = "0.00", message = "Скидка не может быть отрицательной")
         @DecimalMax(value = "100.00", message = "Скидка не может быть больше 100%")
-        BigDecimal discountPercent,
+        @jakarta.validation.constraints.Digits(integer = 3, fraction = 2) BigDecimal discountPercent,
         @DecimalMin(value = "0.00", message = "Наличная часть не может быть отрицательной")
-        BigDecimal cashAmount,
+        @jakarta.validation.constraints.Digits(integer = 12, fraction = 2) BigDecimal cashAmount,
         @DecimalMin(value = "0.00", message = "Безналичная часть не может быть отрицательной")
-        BigDecimal nonCashAmount,
-        @Valid @NotEmpty List<SaleItemRequest> items
+        @jakarta.validation.constraints.Digits(integer = 12, fraction = 2) BigDecimal nonCashAmount,
+        @NotEmpty @jakarta.validation.constraints.Size(max = 100) List<@NotNull @Valid SaleItemRequest> items,
+        @NotNull @DecimalMin("0.00") @jakarta.validation.constraints.Digits(integer = 12, fraction = 2) BigDecimal expectedTotal
 ) {
+    public SaleRequest(Long shiftId, PaymentMethod paymentMethod, BigDecimal discountAmount,
+                       BigDecimal discountPercent, BigDecimal cashAmount, BigDecimal nonCashAmount,
+                       List<SaleItemRequest> items) {
+        this(shiftId, paymentMethod, discountAmount, discountPercent, cashAmount, nonCashAmount, items, null);
+    }
+
     public SaleRequest(
             Long shiftId,
             PaymentMethod paymentMethod,
@@ -32,6 +39,6 @@ public record SaleRequest(
             BigDecimal discountPercent,
             List<SaleItemRequest> items
     ) {
-        this(shiftId, paymentMethod, discountAmount, discountPercent, null, null, items);
+        this(shiftId, paymentMethod, discountAmount, discountPercent, null, null, items, null);
     }
 }

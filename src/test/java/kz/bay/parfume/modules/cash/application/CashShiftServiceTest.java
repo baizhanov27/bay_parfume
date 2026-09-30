@@ -55,6 +55,31 @@ class CashShiftServiceTest {
     private CashShiftService cashShiftService;
 
     @Test
+    void balanceIncludesAllPaymentsForOwnShift() {
+        CashShift shift = openShift(7L, new BigDecimal("1000"));
+        shift.setOpenedByUserId(5L);
+        when(cashShiftRepository.findById(7L)).thenReturn(Optional.of(shift));
+        when(reportService.getCashShiftReport(7L)).thenReturn(report(7L, "8600", "0"));
+        try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
+            security.when(SecurityUtils::requireCurrentUser).thenReturn(authUser(5L, Role.TRADER));
+            var balance = cashShiftService.getBalance(7L);
+            assertThat(balance.balance()).isEqualByComparingTo("8600");
+            assertThat(balance.sales()).isEqualByComparingTo("8000");
+            assertThat(balance.expenses()).isEqualByComparingTo("400");
+        }
+    }
+
+    @Test
+    void balanceRejectsForeignShiftForTrader() {
+        when(cashShiftRepository.findById(7L)).thenReturn(Optional.of(openShift(7L, BigDecimal.ZERO)));
+        try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
+            security.when(SecurityUtils::requireCurrentUser).thenReturn(authUser(5L, Role.TRADER));
+            assertThatThrownBy(() -> cashShiftService.getBalance(7L)).isInstanceOf(ApiException.class);
+            verifyNoInteractions(reportService);
+        }
+    }
+
+    @Test
     void getCurrentShift_returnsOnlyCurrentUsersOpenShiftForTrader() {
         CashShift shift = openShift(7L, new BigDecimal("1000"));
         when(cashShiftRepository.findFirstByOpenedByUserIdAndStatusOrderByOpenedAtDesc(5L, CashShiftStatus.OPEN))
@@ -89,7 +114,7 @@ class CashShiftServiceTest {
     @Test
     void open_createsOpenShiftAndWritesAuditLog() {
         when(cashShiftRepository.existsByStatus(CashShiftStatus.OPEN)).thenReturn(false);
-        when(cashShiftRepository.findMaxDailyShiftNumber(any(), any())).thenReturn(0);
+        when(cashShiftRepository.findMaxDailyShiftNumber(any())).thenReturn(0);
         when(cashShiftRepository.saveAndFlush(any(CashShift.class))).thenAnswer(invocation -> {
             CashShift shift = invocation.getArgument(0);
             shift.setId(10L);
@@ -108,6 +133,7 @@ class CashShiftServiceTest {
             assertThat(response.dailyShiftNumber()).isEqualTo(1);
             assertThat(response.openedAt()).isNotNull();
             verify(auditLogService).log(5L, "CASH_SHIFT_OPENED", "CASH_SHIFT", 10L, "openingCash=1000.13");
+            verify(notifications).notifyAdmins(org.mockito.ArgumentMatchers.matches("Касса открыта\\. .*начальная сумма: 1000\\.13 сом"));
         }
     }
 
@@ -140,7 +166,7 @@ class CashShiftServiceTest {
         CashShift shift = openShift(7L, new BigDecimal("1000"));
         when(cashShiftRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(shift));
         when(cashShiftRepository.save(any(CashShift.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(reportService.getCashShiftReport(7L)).thenReturn(report(7L, "5600", "0"));
+        when(reportService.getCashShiftReport(7L)).thenReturn(report(7L, "8600", "3000"));
 
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
             security.when(SecurityUtils::requireCurrentUserId).thenReturn(9L);
@@ -153,8 +179,14 @@ class CashShiftServiceTest {
             assertThat(response.closingCash()).isEqualByComparingTo("5600.00");
             assertThat(response.closedAt()).isNotNull();
             verify(auditLogService).log(9L, "CASH_SHIFT_CLOSED", "CASH_SHIFT", 7L,
-                    "closingCash=5600.00; expectedCash=5600; difference=0; comment=OK");
-            verify(notifications).notifyAdmins("Касса закрыта. Смена №7, продавец: #1, факт: 5600.00 ⃀, ожидаемая касса: 5600 ⃀, расхождение: 0 ⃀");
+                    "closingCash=5600.00; expectedCash=8600; difference=3000; comment=OK");
+            verify(notifications).notifyAdmins("Касса закрыта. Смена №7, продавец: #1"
+                    + "\nНачальная сумма: 1000.00 сом"
+                    + "\nПродажи (наличные, карта, перевод, смешанные): 8000.00 сом"
+                    + "\nРасходы из кассы этой смены: 400.00 сом"
+                    + "\nОжидаемый общий остаток (все оплаты): 8600.00 сом"
+                    + "\nФактическая общая сумма: 5600.00 сом"
+                    + "\nРасхождение (ожидается − факт): 3000.00 сом");
         }
     }
 

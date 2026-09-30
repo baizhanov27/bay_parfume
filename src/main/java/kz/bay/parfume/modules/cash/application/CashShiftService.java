@@ -31,13 +31,27 @@ import java.time.ZoneId;
 @RequiredArgsConstructor
 public class CashShiftService {
 
-    private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Bishkek");
+    @org.springframework.beans.factory.annotation.Value("${app.business-time-zone:Asia/Bishkek}")
+    private String businessTimeZone = "Asia/Bishkek";
 
     private final CashShiftRepository cashShiftRepository;
     private final NotificationGateway notifications;
     private final AuditLogService auditLogService;
     private final ReportService reportService;
     private final UserRepository userRepository;
+
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public kz.bay.parfume.modules.cash.dto.ShiftBalanceResponse getBalance(Long shiftId) {
+        AuthenticatedUser actor = SecurityUtils.requireCurrentUser();
+        CashShift shift = cashShiftRepository.findById(shiftId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Кассовая смена не найдена"));
+        if (actor.role() != Role.ADMIN && !actor.id().equals(shift.getOpenedByUserId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Можно просматривать только свою кассовую смену");
+        }
+        CashShiftReportResponse report = reportService.getCashShiftReport(shiftId);
+        return new kz.bay.parfume.modules.cash.dto.ShiftBalanceResponse(shiftId,
+                report.openingCash(), report.revenue(), report.expenses(), report.expectedCash());
+    }
 
     @Transactional(readOnly = true)
     public CashShiftResponse getCurrentShift() {
@@ -64,9 +78,10 @@ public class CashShiftService {
             throw new ApiException(HttpStatus.CONFLICT, "Касса уже открыта. Сначала закройте текущую смену, затем открывайте новую.");
         }
 
-        OffsetDateTime openedAt = OffsetDateTime.now(BUSINESS_ZONE);
+        OffsetDateTime openedAt = OffsetDateTime.now(ZoneId.of(businessTimeZone));
         CashShift shift = new CashShift();
         shift.setOpenedByUserId(actorId);
+        shift.setBusinessDate(openedAt.atZoneSameInstant(ZoneId.of(businessTimeZone)).toLocalDate());
         shift.setDailyShiftNumber(nextDailyShiftNumber(openedAt));
         shift.setStatus(CashShiftStatus.OPEN);
         shift.setOpeningCash(MoneyUtils.tenge(request.openingCash()));
@@ -74,6 +89,9 @@ public class CashShiftService {
         try {
             CashShift saved = cashShiftRepository.saveAndFlush(shift);
             auditLogService.log(actorId, "CASH_SHIFT_OPENED", "CASH_SHIFT", saved.getId(), "openingCash=" + saved.getOpeningCash());
+            notifications.notifyAdmins("Касса открыта. " + shiftLabel(saved)
+                    + ", продавец: " + userDisplayName(actorId)
+                    + ", начальная сумма: " + saved.getOpeningCash() + " сом");
             return toResponse(saved);
         } catch (DataIntegrityViolationException ex) {
             throw new ApiException(HttpStatus.CONFLICT, "Касса уже открыта. Обновите страницу и закройте текущую смену перед открытием новой.");
@@ -110,20 +128,18 @@ public class CashShiftService {
         auditLogService.log(actorId, "CASH_SHIFT_CLOSED", "CASH_SHIFT", saved.getId(), "closingCash=" + saved.getClosingCash() + "; expectedCash=" + report.expectedCash() + "; difference=" + report.difference() + "; comment=" + request.comment());
         notifications.notifyAdmins("Касса закрыта. " + shiftLabel(saved)
                 + ", продавец: " + userDisplayName(saved.getOpenedByUserId())
-                + ", факт: " + saved.getClosingCash() + " ⃀"
-                + ", ожидаемая касса: " + report.expectedCash() + " ⃀"
-                + ", расхождение: " + report.difference() + " ⃀");
+                + "\nНачальная сумма: " + MoneyUtils.tenge(saved.getOpeningCash()) + " сом"
+                + "\nПродажи (наличные, карта, перевод, смешанные): " + MoneyUtils.tenge(report.revenue()) + " сом"
+                + "\nРасходы из кассы этой смены: " + MoneyUtils.tenge(report.expenses()) + " сом"
+                + "\nОжидаемый общий остаток (все оплаты): "
+                + MoneyUtils.tenge(report.expectedCash()) + " сом"
+                + "\nФактическая общая сумма: " + saved.getClosingCash() + " сом"
+                + "\nРасхождение (ожидается − факт): " + MoneyUtils.tenge(report.difference()) + " сом");
         return toResponse(saved);
     }
 
     private int nextDailyShiftNumber(OffsetDateTime openedAt) {
-        OffsetDateTime dayStart = openedAt
-                .atZoneSameInstant(BUSINESS_ZONE)
-                .toLocalDate()
-                .atStartOfDay(BUSINESS_ZONE)
-                .toOffsetDateTime();
-        OffsetDateTime dayEnd = dayStart.plusDays(1);
-        return cashShiftRepository.findMaxDailyShiftNumber(dayStart, dayEnd) + 1;
+        return cashShiftRepository.findMaxDailyShiftNumber(openedAt.atZoneSameInstant(ZoneId.of(businessTimeZone)).toLocalDate()) + 1;
     }
 
     private String shiftLabel(CashShift shift) {

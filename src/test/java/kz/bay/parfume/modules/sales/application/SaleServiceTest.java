@@ -80,8 +80,26 @@ class SaleServiceTest {
 
 
     @Test
+    void createRejectsComputedTotalOverflowBeforeSavingSaleOrStock() {
+        when(cashShiftRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(openShift(7L)));
+        var perfume = activePerfume(3L, 10, "EXPENSIVE", BigDecimal.ONE, new BigDecimal("999999999999.99"));
+        when(perfumeRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(perfume));
+        var request = new SaleRequest(7L, PaymentMethod.CASH, null, null, null, null,
+                List.of(new SaleItemRequest(3L, 2)), BigDecimal.ONE);
+        try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
+            security.when(SecurityUtils::requireCurrentUser).thenReturn(authUser(15L, Role.TRADER));
+            assertThatThrownBy(() -> saleService.create(request)).isInstanceOf(ApiException.class)
+                    .hasMessageContaining("предел");
+        }
+        assertThat(perfume.getStockQuantity()).isEqualByComparingTo("10");
+        verify(saleRepository, never()).save(any());
+        verify(perfumeRepository, never()).save(any());
+    }
+
+    @Test
     void create_returnsExistingSaleForRepeatedIdempotencyKey() {
         Sale existing = sale(44L, 15L);
+        existing.setRequestHash(SaleRequestFingerprint.of(confirmed(new SaleRequest(7L, PaymentMethod.CASH, null, null, List.of(new SaleItemRequest(3L, 1))))));
         when(saleRepository.findByTraderIdAndIdempotencyKey(15L, "sale_request_1234567890"))
                 .thenReturn(Optional.of(existing));
         when(saleItemRepository.findAllBySaleId(44L)).thenReturn(List.of());
@@ -89,13 +107,13 @@ class SaleServiceTest {
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
             security.when(SecurityUtils::requireCurrentUser).thenReturn(authUser(15L, Role.TRADER));
 
-            SaleResponse response = saleService.create(new SaleRequest(
+            SaleResponse response = saleService.create(confirmed(new SaleRequest(
                     7L,
                     PaymentMethod.CASH,
                     null,
                     null,
                     List.of(new SaleItemRequest(3L, 1))
-            ), "sale_request_1234567890");
+            )), "sale_request_1234567890");
 
             assertThat(response.id()).isEqualTo(44L);
             verify(cashShiftRepository, never()).findByIdForUpdate(any());
@@ -106,13 +124,13 @@ class SaleServiceTest {
 
     @Test
     void create_rejectsMalformedIdempotencyKeyBeforeWriting() {
-        assertThatThrownBy(() -> saleService.create(new SaleRequest(
+        assertThatThrownBy(() -> saleService.create(confirmed(new SaleRequest(
                 7L,
                 PaymentMethod.CASH,
                 null,
                 null,
                 List.of(new SaleItemRequest(3L, 1))
-        ), "short"))
+        )), "short"))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("Idempotency-Key");
 
@@ -154,13 +172,13 @@ class SaleServiceTest {
     void create_usesPessimisticShiftLockToSerializeWithClose() {
         when(cashShiftRepository.findByIdForUpdate(7L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> saleService.create(new SaleRequest(
+        assertThatThrownBy(() -> saleService.create(confirmed(new SaleRequest(
                 7L,
                 PaymentMethod.CASH,
                 null,
                 null,
                 List.of(new SaleItemRequest(3L, 1))
-        )))
+        ))))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("Кассовая смена не найдена");
 
@@ -197,27 +215,31 @@ class SaleServiceTest {
             item.setPurchasePriceAtSale(new BigDecimal("1000.00"));
             return List.of(item);
         });
-        when(perfumeRepository.findAllById(List.of(3L))).thenReturn(List.of(perfume));
+        when(perfumeRepository.findLabelsByIdIn(List.of(3L))).thenReturn(List.of(new kz.bay.parfume.modules.inventory.domain.InventoryLabel(perfume.getId(),perfume.getBrand(),perfume.getName(),perfume.getSku())));
 
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
             security.when(SecurityUtils::requireCurrentUser).thenReturn(authUser(15L, Role.TRADER));
 
-            SaleResponse response = saleService.create(new SaleRequest(
+            SaleResponse response = saleService.create(confirmed(new SaleRequest(
                     7L,
                     PaymentMethod.CARD,
                     null,
                     null,
                     List.of(new SaleItemRequest(3L, 2))
-            ));
+            )));
 
             assertThat(response.totalAmount()).isEqualByComparingTo("5000.00");
             assertThat(response.cashAmount()).isEqualByComparingTo("0.00");
             assertThat(response.nonCashAmount()).isEqualByComparingTo("5000.00");
             assertThat(response.items()).hasSize(1);
             assertThat(response.items().getFirst().lineTotal()).isEqualByComparingTo("5000.00");
-            assertThat(perfume.getStockQuantity()).isEqualTo(8);
-            verify(saleItemRepository).save(any());
-            verify(stockMovementService).record(3L, -2, "Продажа", "SALE", 99L, 15L);
+            assertThat(perfume.getStockQuantity()).isEqualByComparingTo("8.8");
+            var captured = org.mockito.ArgumentCaptor.forClass(SaleItem.class);
+            verify(saleItemRepository).save(captured.capture());
+            assertThat(captured.getValue().getOilMl()).isEqualByComparingTo("1.2");
+            assertThat(captured.getValue().getWaterMl()).isEqualByComparingTo("0.8");
+            assertThat(captured.getValue().getPurchasePriceAtSale()).isEqualByComparingTo("600");
+            verify(stockMovementService).record(3L, new BigDecimal("1.2").negate(), "Продажа", "SALE", 99L, 15L);
             verify(perfumeRepository).save(perfume);
         }
     }
@@ -235,12 +257,12 @@ class SaleServiceTest {
         });
         when(saleItemRepository.save(any(SaleItem.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(saleItemRepository.findAllBySaleId(99L)).thenReturn(List.of(saleItem(99L, 3L, 2)));
-        when(perfumeRepository.findAllById(List.of(3L))).thenReturn(List.of(perfume));
+        when(perfumeRepository.findLabelsByIdIn(List.of(3L))).thenReturn(List.of(new kz.bay.parfume.modules.inventory.domain.InventoryLabel(perfume.getId(),perfume.getBrand(),perfume.getName(),perfume.getSku())));
 
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
             security.when(SecurityUtils::requireCurrentUser).thenReturn(authUser(15L, Role.TRADER));
 
-            SaleResponse response = saleService.create(new SaleRequest(
+            SaleResponse response = saleService.create(confirmed(new SaleRequest(
                     7L,
                     PaymentMethod.MIXED,
                     null,
@@ -248,7 +270,7 @@ class SaleServiceTest {
                     new BigDecimal("2000.00"),
                     new BigDecimal("3000.00"),
                     List.of(new SaleItemRequest(3L, 2))
-            ));
+            )));
 
             assertThat(response.totalAmount()).isEqualByComparingTo("5000.00");
             assertThat(response.cashAmount()).isEqualByComparingTo("2000.00");
@@ -272,7 +294,7 @@ class SaleServiceTest {
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
             security.when(SecurityUtils::requireCurrentUser).thenReturn(authUser(15L, Role.TRADER));
 
-            assertThatThrownBy(() -> saleService.create(new SaleRequest(
+            assertThatThrownBy(() -> saleService.create(confirmed(new SaleRequest(
                     7L,
                     PaymentMethod.MIXED,
                     null,
@@ -280,7 +302,7 @@ class SaleServiceTest {
                     new BigDecimal("1000.00"),
                     new BigDecimal("3000.00"),
                     List.of(new SaleItemRequest(3L, 2))
-            )))
+            ))))
                     .isInstanceOf(ApiException.class)
                     .hasMessageContaining("должна совпадать с суммой к оплате");
             verify(notifications, never()).notifyAdmins(any());
@@ -302,17 +324,17 @@ class SaleServiceTest {
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
             security.when(SecurityUtils::requireCurrentUser).thenReturn(authUser(15L, Role.TRADER));
 
-            assertThatThrownBy(() -> saleService.create(new SaleRequest(
+            assertThatThrownBy(() -> saleService.create(confirmed(new SaleRequest(
                     7L,
                     PaymentMethod.CASH,
                     null,
                     null,
                     List.of(new SaleItemRequest(3L, 2))
-            )))
+            ))))
                     .isInstanceOf(ApiException.class)
                     .hasMessageContaining("Недостаточно остатка");
 
-            assertThat(perfume.getStockQuantity()).isEqualTo(1);
+            assertThat(perfume.getStockQuantity()).isEqualByComparingTo("1");
             verify(saleItemRepository, never()).save(any());
             verify(perfumeRepository, never()).save(perfume);
         }
@@ -321,13 +343,13 @@ class SaleServiceTest {
 
     @Test
     void create_rejectsDuplicatePerfumeRowsBeforeSavingSale() {
-        assertThatThrownBy(() -> saleService.create(new SaleRequest(
+        assertThatThrownBy(() -> saleService.create(confirmed(new SaleRequest(
                 7L,
                 PaymentMethod.CASH,
                 null,
                 null,
                 List.of(new SaleItemRequest(3L, 1), new SaleItemRequest(3L, 1))
-                )))
+                ))))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("Один и тот же товар нельзя передавать в продаже несколькими строками");
 
@@ -340,13 +362,13 @@ class SaleServiceTest {
         shift.setStatus(CashShiftStatus.CLOSED);
         when(cashShiftRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(shift));
 
-        assertThatThrownBy(() -> saleService.create(new SaleRequest(
+        assertThatThrownBy(() -> saleService.create(confirmed(new SaleRequest(
                 7L,
                 PaymentMethod.CARD,
                 null,
                 null,
                 List.of(new SaleItemRequest(3L, 1))
-        )))
+        ))))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("Продажу можно провести только в открытой смене");
 
@@ -370,17 +392,17 @@ class SaleServiceTest {
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
             security.when(SecurityUtils::requireCurrentUser).thenReturn(authUser(15L, Role.TRADER));
 
-            assertThatThrownBy(() -> saleService.create(new SaleRequest(
+            assertThatThrownBy(() -> saleService.create(confirmed(new SaleRequest(
                     7L,
                     PaymentMethod.CASH,
                     null,
                     null,
                     List.of(new SaleItemRequest(3L, 1))
-            )))
+            ))))
                     .isInstanceOf(ApiException.class)
                     .hasMessageContaining("Парфюм архивирован");
 
-            assertThat(perfume.getStockQuantity()).isEqualTo(10);
+            assertThat(perfume.getStockQuantity()).isEqualByComparingTo("10");
             verify(saleItemRepository, never()).save(any());
             verify(perfumeRepository, never()).save(perfume);
         }
@@ -390,7 +412,7 @@ class SaleServiceTest {
     void create_sendsLowStockNotificationAfterSale() {
         CashShift shift = openShift(7L);
         Perfume perfume = activePerfume(3L, 2, "BAY-001", new BigDecimal("1000"), new BigDecimal("2500"));
-        perfume.setMinStockQuantity(1);
+        perfume.setMinStockQuantity(2);
         when(cashShiftRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(shift));
         when(perfumeRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(perfume));
         when(saleRepository.save(any(Sale.class))).thenAnswer(invocation -> {
@@ -406,16 +428,16 @@ class SaleServiceTest {
             return item;
         });
         when(saleItemRepository.findAllBySaleId(99L)).thenReturn(List.of(saleItem(99L, 3L, 1)));
-        when(perfumeRepository.findAllById(List.of(3L))).thenReturn(List.of(perfume));
+        when(perfumeRepository.findLabelsByIdIn(List.of(3L))).thenReturn(List.of(new kz.bay.parfume.modules.inventory.domain.InventoryLabel(perfume.getId(),perfume.getBrand(),perfume.getName(),perfume.getSku())));
 
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
             security.when(SecurityUtils::requireCurrentUser).thenReturn(authUser(15L, Role.TRADER));
 
-            saleService.create(new SaleRequest(7L, PaymentMethod.CASH, null, null, List.of(new SaleItemRequest(3L, 1))));
+            saleService.create(confirmed(new SaleRequest(7L, PaymentMethod.CASH, null, null, List.of(new SaleItemRequest(3L, 1)))));
 
-            assertThat(perfume.getStockQuantity()).isEqualTo(1);
-            verify(notifications).notifyAdmins("Низкий остаток после продажи: BAY Noir — 1 мл.");
-            verify(notifications).notifyAdmins("Проведена продажа. Смена №7, продавец: TRADER User, сумма: 2500.00 ⃀");
+            assertThat(perfume.getStockQuantity()).isEqualByComparingTo("1.4");
+            verify(notifications).notifyAdmins("Низкий остаток после продажи: BAY Noir — 1.4 мл.");
+            verify(notifications, never()).notifyAdmins(org.mockito.ArgumentMatchers.startsWith("Проведена продажа."));
         }
     }
 
@@ -429,13 +451,13 @@ class SaleServiceTest {
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
             security.when(SecurityUtils::requireCurrentUser).thenReturn(authUser(15L, Role.TRADER));
 
-            assertThatThrownBy(() -> saleService.create(new SaleRequest(
+            assertThatThrownBy(() -> saleService.create(confirmed(new SaleRequest(
                     7L,
                     PaymentMethod.CASH,
                     null,
                     null,
                     List.of(new SaleItemRequest(3L, 1))
-            )))
+            ))))
                     .isInstanceOf(ApiException.class)
                     .hasMessageContaining("TRADER может проводить продажи только в своей кассовой смене");
         }
@@ -444,6 +466,58 @@ class SaleServiceTest {
         verify(perfumeRepository, never()).findByIdForUpdate(any());
     }
 
+
+    @Test
+    void changedPriceRejectsBeforeAnySaleOrStockWrite() {
+        when(cashShiftRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(openShift(7L)));
+        Perfume perfume = activePerfume(3L, 10, "BAY-001", new BigDecimal("1000"), new BigDecimal("3000"));
+        when(perfumeRepository.findByIdForUpdate(3L)).thenReturn(Optional.of(perfume));
+        try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
+            security.when(SecurityUtils::requireCurrentUser).thenReturn(authUser(15L, Role.TRADER));
+            assertThatThrownBy(() -> saleService.create(confirmed(new SaleRequest(7L, PaymentMethod.CASH, null, null,
+                    List.of(new SaleItemRequest(3L, 2))))))
+                    .isInstanceOfSatisfying(ApiException.class, error -> {
+                        assertThat(error.getStatus()).isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+                        assertThat(error.getCode()).isEqualTo("SALE_PRICE_CHANGED");
+                    });
+        }
+        assertThat(perfume.getStockQuantity()).isEqualByComparingTo("10");
+        verify(saleRepository, never()).save(any());
+        verify(saleItemRepository, never()).save(any());
+        verify(perfumeRepository, never()).save(any());
+        org.mockito.Mockito.verifyNoInteractions(notifications, stockMovementService);
+    }
+
+    @Test
+    void sameKeyWithChangedPayloadIsConflict() {
+        SaleRequest original = confirmed(new SaleRequest(7L, PaymentMethod.CASH, null, null, List.of(new SaleItemRequest(3L, 1))));
+        Sale existing = sale(44L, 15L);
+        existing.setRequestHash(SaleRequestFingerprint.of(original));
+        when(saleRepository.findByTraderIdAndIdempotencyKey(15L, "sale_request_1234567890")).thenReturn(Optional.of(existing));
+        try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
+            security.when(SecurityUtils::requireCurrentUser).thenReturn(authUser(15L, Role.TRADER));
+            assertThatThrownBy(() -> saleService.create(confirmed(new SaleRequest(7L, PaymentMethod.CARD, null, null,
+                    List.of(new SaleItemRequest(3L, 1)))), "sale_request_1234567890"))
+                    .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.getCode()).isEqualTo("SALE_IDEMPOTENCY_CONFLICT"));
+        }
+        verify(saleRepository, never()).save(any());
+        org.mockito.Mockito.verifyNoInteractions(cashShiftRepository, perfumeRepository);
+    }
+
+    @Test
+    void blankIdempotencyKeyIsRejected() {
+        assertThatThrownBy(() -> saleService.create(confirmed(new SaleRequest(7L, PaymentMethod.CASH, null, null,
+                List.of(new SaleItemRequest(3L, 1)))), "   ")).isInstanceOf(ApiException.class);
+        org.mockito.Mockito.verifyNoInteractions(saleRepository);
+    }
+
+    private SaleRequest confirmed(SaleRequest request) {
+        BigDecimal total = request.items().stream()
+                .map(item -> new BigDecimal("2500").multiply(BigDecimal.valueOf(item.quantity())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new SaleRequest(request.shiftId(), request.paymentMethod(), request.discountAmount(),
+                request.discountPercent(), request.cashAmount(), request.nonCashAmount(), request.items(), total);
+    }
 
     private AuthenticatedUser authUser(Long id, Role role) {
         return new AuthenticatedUser(id, role.name() + " User", "user" + id + "@bay.kz", "hash", role, true, true);

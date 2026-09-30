@@ -3,6 +3,7 @@ package kz.bay.parfume.modules.inventory.api;
 import jakarta.validation.Valid;
 import kz.bay.parfume.shared.api.ApiResponse;
 import kz.bay.parfume.modules.inventory.dto.PerfumeRequest;
+import kz.bay.parfume.modules.inventory.dto.PerfumeUpdateRequest;
 import kz.bay.parfume.modules.inventory.dto.PerfumeResponse;
 import kz.bay.parfume.modules.inventory.dto.StockAdjustmentRequest;
 import kz.bay.parfume.modules.inventory.dto.StockMovementResponse;
@@ -24,10 +25,11 @@ import java.util.List;
 public class PerfumeController {
 
     private final PerfumeService perfumeService;
+    private final kz.bay.parfume.modules.inventory.application.StockMovementService stockMovementService;
 
     @GetMapping
     public ApiResponse<List<PerfumeResponse>> findAll() {
-        return ApiResponse.ok(perfumeService.findAll());
+        throw new kz.bay.parfume.shared.exception.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "Используйте /api/workspace/perfumes с page и size");
     }
 
     @GetMapping("/{id}")
@@ -41,8 +43,14 @@ public class PerfumeController {
     }
 
     @PatchMapping("/{id}")
-    public ApiResponse<PerfumeResponse> update(@PathVariable Long id, @Valid @RequestBody PerfumeRequest request) {
+    public ApiResponse<PerfumeResponse> update(@PathVariable Long id, @Valid @RequestBody PerfumeUpdateRequest request) {
         return ApiResponse.ok("Парфюм обновлён", perfumeService.update(id, request));
+    }
+
+    @PatchMapping("/{id}/image")
+    public ApiResponse<PerfumeResponse> updateImage(@PathVariable Long id,
+            @Valid @RequestBody kz.bay.parfume.modules.inventory.dto.ProductImageRequest request) {
+        return ApiResponse.ok(perfumeService.updateImage(id, request.imageDataUrl()));
     }
 
     @PatchMapping("/{id}/archive")
@@ -56,8 +64,8 @@ public class PerfumeController {
     }
 
     @GetMapping("/{id}/stock-movements")
-    public ApiResponse<List<StockMovementResponse>> stockMovements(@PathVariable Long id) {
-        return ApiResponse.ok(perfumeService.findStockMovements(id));
+    public ApiResponse<kz.bay.parfume.modules.inventory.application.StockMovementService.HistoryPage> stockMovements(@PathVariable Long id, @org.springframework.web.bind.annotation.RequestParam(defaultValue="0") int page, @org.springframework.web.bind.annotation.RequestParam(defaultValue="20") int size) {
+        return ApiResponse.ok(stockMovementService.history(id,page,size));
     }
 
     @PostMapping("/{id}/stock-adjustments")

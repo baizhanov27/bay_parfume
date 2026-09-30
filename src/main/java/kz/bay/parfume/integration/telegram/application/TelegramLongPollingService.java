@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class TelegramLongPollingService {
 
     private final TelegramProperties properties;
-    private final TelegramUpdateRouter telegramUpdateRouter;
+    private final TelegramInbox telegramInbox;
     private final RestClient.Builder restClientBuilder;
     private final AtomicBoolean polling = new AtomicBoolean(false);
 
@@ -51,53 +51,45 @@ public class TelegramLongPollingService {
         }
 
         try {
-            TelegramGetUpdatesResponse response = restClientBuilder.build()
+            nextOffset = telegramInbox.nextOffset();
+            var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+            factory.setConnectTimeout(3000); factory.setReadTimeout((Math.min(50, Math.max(1, properties.longPollingTimeoutSeconds())) + 5) * 1000);
+            TelegramGetUpdatesResponse response = restClientBuilder.clone().requestFactory(factory).build()
                     .get()
                     .uri(getUpdatesUrl())
                     .retrieve()
                     .body(TelegramGetUpdatesResponse.class);
 
             if (response == null || !response.ok()) {
-                log.warn("Telegram getUpdates returned unsuccessful response: {}", response == null ? null : response.description());
+                log.warn("Telegram getUpdates returned unsuccessful response");
                 return;
             }
 
             List<TelegramUpdate> updates = response.result() == null ? List.of() : response.result();
-            updates.stream()
-                    .sorted(Comparator.comparing(TelegramUpdate::updateId, Comparator.nullsLast(Long::compareTo)))
-                    .forEach(this::handleUpdateSafely);
+            for (TelegramUpdate update : updates.stream().filter(java.util.Objects::nonNull)
+                    .sorted(Comparator.comparing(TelegramUpdate::updateId, Comparator.nullsLast(Long::compareTo))).toList()) {
+                telegramInbox.accept(update, true);
+            }
         } catch (HttpClientErrorException.Conflict ex) {
-            log.warn("Telegram long polling conflict. Remove active webhook or keep TELEGRAM_LONG_POLLING_ENABLED=false: {}", ex.getResponseBodyAsString());
+            log.warn("Telegram long polling conflict: check webhook and number of polling instances");
         } catch (RuntimeException ex) {
-            log.warn("Telegram long polling failed: {}", ex.getMessage());
+            log.warn("Telegram long polling failed errorType={}", ex.getClass().getSimpleName());
         } finally {
             polling.set(false);
         }
     }
 
-    private void handleUpdateSafely(TelegramUpdate update) {
-        if (update == null) {
-            return;
-        }
-        if (update.updateId() != null) {
-            nextOffset = update.updateId() + 1;
-        }
-        try {
-            telegramUpdateRouter.handle(update);
-        } catch (RuntimeException ex) {
-            log.warn("Telegram update processing failed for updateId={}: {}", update.updateId(), ex.getMessage());
-        }
-    }
-
     private void deleteWebhookIfPresent() {
         try {
-            restClientBuilder.build()
+            var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+            factory.setConnectTimeout(3000); factory.setReadTimeout(5000);
+            restClientBuilder.clone().requestFactory(factory).build()
                     .get()
                     .uri("https://api.telegram.org/bot{token}/deleteWebhook?drop_pending_updates=false", properties.botToken())
                     .retrieve()
                     .toBodilessEntity();
         } catch (RuntimeException ex) {
-            log.warn("Telegram deleteWebhook before long polling failed: {}", ex.getMessage());
+            log.warn("Telegram deleteWebhook failed errorType={}", ex.getClass().getSimpleName());
         }
     }
 
@@ -105,7 +97,7 @@ public class TelegramLongPollingService {
         StringBuilder url = new StringBuilder("https://api.telegram.org/bot")
                 .append(properties.botToken())
                 .append("/getUpdates?timeout=")
-                .append(properties.longPollingTimeoutSeconds());
+                .append(Math.min(50, Math.max(1, properties.longPollingTimeoutSeconds())));
         if (nextOffset != null) {
             url.append("&offset=").append(nextOffset);
         }

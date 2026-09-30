@@ -4,6 +4,7 @@ import kz.bay.parfume.modules.audit.application.AuditLogService;
 import kz.bay.parfume.shared.notification.NotificationGateway;
 
 import kz.bay.parfume.modules.inventory.dto.BottleRequest;
+import kz.bay.parfume.modules.inventory.dto.BottleUpdateRequest;
 import kz.bay.parfume.modules.inventory.dto.BottleResponse;
 import kz.bay.parfume.modules.inventory.dto.BottleStockAdjustmentRequest;
 import kz.bay.parfume.modules.inventory.domain.Bottle;
@@ -52,18 +53,21 @@ public class BottleService {
         Bottle bottle = new Bottle();
         applyRequest(bottle, request);
         bottle.setStatus(PerfumeStatus.ACTIVE);
+        bottle.setStockQuantity(request.stockQuantity());
         Bottle saved = bottleRepository.save(bottle);
 
         Long actorId = SecurityUtils.currentUserIdOr(null);
         auditLogService.log(actorId, "BOTTLE_CREATED", "BOTTLE", saved.getId(), saved.getName() + " · " + saved.getSku());
         notifyIfLowStock(saved);
+        bottleRepository.flush();
         return toResponse(saved);
     }
 
     @Transactional
-    public BottleResponse update(Long id, BottleRequest request) {
+    public BottleResponse update(Long id, BottleUpdateRequest metadata) {
+        BottleRequest request = metadata.toMetadataRequest();
         validateRequest(request);
-        Bottle bottle = bottleRepository.findById(id)
+        Bottle bottle = bottleRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Флакончик не найден"));
         bottleRepository.findBySkuIgnoreCase(request.sku())
                 .filter(existing -> !existing.getId().equals(id))
@@ -77,12 +81,24 @@ public class BottleService {
         Long actorId = SecurityUtils.currentUserIdOr(null);
         auditLogService.log(actorId, "BOTTLE_UPDATED", "BOTTLE", saved.getId(), saved.getName() + " · " + saved.getSku());
         notifyIfLowStock(saved);
+        bottleRepository.flush();
         return toResponse(saved);
     }
 
     @Transactional
+    public BottleResponse updateImage(Long id, String imageDataUrl) {
+        String image = ImageDataUrlValidator.validateAndNormalize(imageDataUrl);
+        Bottle product = bottleRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Товар не найден"));
+        product.setImageDataUrl(image);
+        bottleRepository.save(product);
+        auditLogService.log(SecurityUtils.currentUserIdOr(null), "BOTTLE_IMAGE_UPDATED", "BOTTLE", id, "Фото обновлено");
+        return toResponse(product);
+    }
+
+    @Transactional
     public BottleResponse archive(Long id) {
-        Bottle bottle = bottleRepository.findById(id)
+        Bottle bottle = bottleRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Флакончик не найден"));
         if (bottle.getStatus() == PerfumeStatus.ARCHIVED) {
             return toResponse(bottle);
@@ -92,12 +108,13 @@ public class BottleService {
 
         Long actorId = SecurityUtils.currentUserIdOr(null);
         auditLogService.log(actorId, "BOTTLE_ARCHIVED", "BOTTLE", saved.getId(), saved.getName() + " · " + saved.getSku());
+        bottleRepository.flush();
         return toResponse(saved);
     }
 
     @Transactional
     public BottleResponse restore(Long id) {
-        Bottle bottle = bottleRepository.findById(id)
+        Bottle bottle = bottleRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Флакончик не найден"));
         if (bottle.getStatus() == PerfumeStatus.ACTIVE) {
             return toResponse(bottle);
@@ -108,6 +125,7 @@ public class BottleService {
         Long actorId = SecurityUtils.currentUserIdOr(null);
         auditLogService.log(actorId, "BOTTLE_RESTORED", "BOTTLE", saved.getId(), saved.getName() + " · " + saved.getSku());
         notifyIfLowStock(saved);
+        bottleRepository.flush();
         return toResponse(saved);
     }
 
@@ -116,23 +134,15 @@ public class BottleService {
         Bottle bottle = bottleRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Флакончик не найден"));
 
-        int delta = switch (request.operation()) {
-            case "INCOME", "RECEIPT" -> request.quantity();
-            case "WRITE_OFF" -> -request.quantity();
-            case "INVENTORY" -> request.quantity() - bottle.getStockQuantity();
-            default -> throw new ApiException(HttpStatus.BAD_REQUEST, "Выберите операцию: приход, списание или инвентаризация");
-        };
-
-        int nextStock = bottle.getStockQuantity() + delta;
-        if (nextStock < 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Остаток флакончиков не может быть отрицательным");
-        }
+        int nextStock = StockAdjustment.next(bottle.getStockQuantity(), bottle.getVersion(), request.quantity(), request.operation(), request.expectedVersion());
+        int delta = nextStock - bottle.getStockQuantity();
         bottle.setStockQuantity(nextStock);
         Bottle saved = bottleRepository.save(bottle);
 
         Long actorId = SecurityUtils.currentUserIdOr(null);
         auditLogService.log(actorId, "BOTTLE_STOCK_ADJUSTED", "BOTTLE", saved.getId(), "delta=" + delta + "; operation=" + request.operation());
         notifyIfLowStock(saved);
+        bottleRepository.flush();
         return toResponse(saved);
     }
 
@@ -142,9 +152,8 @@ public class BottleService {
         bottle.setSku(request.sku().trim().toUpperCase());
         bottle.setPurchasePrice(MoneyUtils.tenge(request.purchasePrice()));
         bottle.setSalePrice(MoneyUtils.tenge(request.salePrice()));
-        bottle.setStockQuantity(request.stockQuantity());
         bottle.setMinStockQuantity(request.minStockQuantity());
-        bottle.setImageDataUrl(ImageDataUrlValidator.validateAndNormalize(request.imageDataUrl()));
+        if (request.imageDataUrl() != null) bottle.setImageDataUrl(ImageDataUrlValidator.validateAndNormalize(request.imageDataUrl()));
     }
 
     private void validateRequest(BottleRequest request) {
@@ -180,7 +189,8 @@ public class BottleService {
                 bottle.getStockQuantity(),
                 bottle.getMinStockQuantity(),
                 bottle.getStatus(),
-                bottle.getImageDataUrl()
+                bottle.getImageDataUrl(),
+                bottle.getVersion()
         );
     }
 }

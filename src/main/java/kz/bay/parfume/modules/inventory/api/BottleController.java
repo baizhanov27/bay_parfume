@@ -2,6 +2,7 @@ package kz.bay.parfume.modules.inventory.api;
 
 import jakarta.validation.Valid;
 import kz.bay.parfume.modules.inventory.dto.BottleRequest;
+import kz.bay.parfume.modules.inventory.dto.BottleUpdateRequest;
 import kz.bay.parfume.modules.inventory.dto.BottleResponse;
 import kz.bay.parfume.modules.inventory.dto.BottleStockAdjustmentRequest;
 import kz.bay.parfume.shared.api.ApiResponse;
@@ -26,7 +27,7 @@ public class BottleController {
 
     @GetMapping
     public ApiResponse<List<BottleResponse>> findAll() {
-        return ApiResponse.ok(bottleService.findAll());
+        throw new kz.bay.parfume.shared.exception.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "Используйте /api/workspace/bottles с page и size");
     }
 
     @GetMapping("/{id}")
@@ -40,8 +41,14 @@ public class BottleController {
     }
 
     @PatchMapping("/{id}")
-    public ApiResponse<BottleResponse> update(@PathVariable Long id, @Valid @RequestBody BottleRequest request) {
+    public ApiResponse<BottleResponse> update(@PathVariable Long id, @Valid @RequestBody BottleUpdateRequest request) {
         return ApiResponse.ok("Флакончик обновлён", bottleService.update(id, request));
+    }
+
+    @PatchMapping("/{id}/image")
+    public ApiResponse<BottleResponse> updateImage(@PathVariable Long id,
+            @Valid @RequestBody kz.bay.parfume.modules.inventory.dto.ProductImageRequest request) {
+        return ApiResponse.ok(bottleService.updateImage(id, request.imageDataUrl()));
     }
 
     @PatchMapping("/{id}/archive")

@@ -10,7 +10,7 @@ public interface ExpenseRepository extends JpaRepository<Expense, Long> {
 
     List<Expense> findAllByOrderByCreatedAtDesc();
 
-    List<Expense> findAllByCreatedAtBetweenOrderByCreatedAtDesc(OffsetDateTime start, OffsetDateTime end);
+    List<Expense> findAllByCreatedAtGreaterThanEqualAndCreatedAtLessThanOrderByCreatedAtDesc(OffsetDateTime start, OffsetDateTime end);
 
     List<Expense> findAllByCashShiftIdOrderByCreatedAtDesc(Long cashShiftId);
 }

@@ -12,10 +12,11 @@ public record PerfumeResponse(
         String sku,
         BigDecimal purchasePrice,
         BigDecimal salePrice,
-        Integer stockQuantity,
+        BigDecimal stockQuantity,
         Integer minStockQuantity,
         Integer maxSaleVolumeMl,
         PerfumeStatus status,
-        String imageDataUrl
+        String imageDataUrl,
+        long version
 ) {
 }

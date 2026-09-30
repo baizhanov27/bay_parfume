@@ -11,6 +11,9 @@ import java.util.List;
 import java.util.Optional;
 
 public interface PerfumeRepository extends JpaRepository<Perfume, Long> {
+    @Query("select new kz.bay.parfume.modules.inventory.domain.InventoryLabel(p.id,p.brand,p.name,p.sku) from Perfume p where p.id in :ids")
+    List<kz.bay.parfume.modules.inventory.domain.InventoryLabel> findLabelsByIdIn(@Param("ids") List<Long> ids);
+
 
     Optional<Perfume> findBySku(String sku);
 

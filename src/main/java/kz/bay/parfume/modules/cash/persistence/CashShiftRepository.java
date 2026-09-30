@@ -29,13 +29,6 @@ public interface CashShiftRepository extends JpaRepository<CashShift, Long> {
 
     boolean existsByOpenedByUserIdAndStatus(Long openedByUserId, CashShiftStatus status);
 
-    @Query("""
-            select coalesce(max(c.dailyShiftNumber), 0)
-            from CashShift c
-            where c.openedAt >= :dayStart and c.openedAt < :dayEnd
-            """)
-    int findMaxDailyShiftNumber(
-            @Param("dayStart") OffsetDateTime dayStart,
-            @Param("dayEnd") OffsetDateTime dayEnd
-    );
+    @Query("select coalesce(max(c.dailyShiftNumber), 0) from CashShift c where c.businessDate = :date")
+    int findMaxDailyShiftNumber(@Param("date") java.time.LocalDate date);
 }

@@ -5,7 +5,7 @@ import java.time.OffsetDateTime;
 public record StockMovementResponse(
         Long id,
         Long perfumeId,
-        Integer delta,
+        java.math.BigDecimal delta,
         String reason,
         String sourceType,
         Long sourceId,

@@ -19,8 +19,10 @@ public class StockMovement extends BaseEntity {
     @Column(nullable = false)
     private Long perfumeId;
 
-    @Column(nullable = false)
-    private Integer delta;
+    @Column(nullable = false, precision = 12, scale = 2)
+    private java.math.BigDecimal delta;
+    public void setDelta(java.math.BigDecimal value) { this.delta = value; }
+    public void setDelta(int value) { this.delta = java.math.BigDecimal.valueOf(value); }
 
     @Column(nullable = false, length = 240)
     private String reason;

@@ -23,7 +23,7 @@ public class ExpenseController {
 
     @GetMapping
     public ApiResponse<List<ExpenseResponse>> findAll() {
-        return ApiResponse.ok(expenseService.findAll());
+        throw new kz.bay.parfume.shared.exception.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "Используйте /api/workspace/expenses с page и size");
     }
 
     @PostMapping

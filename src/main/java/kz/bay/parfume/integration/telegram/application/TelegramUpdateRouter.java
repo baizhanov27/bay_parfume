@@ -103,8 +103,8 @@ public class TelegramUpdateRouter {
     }
 
     private void handleFullName(TelegramRegistrationSession session, String text) {
-        if (text.length() < 3) {
-            telegramBotService.notifyUser(session.getChatId(), "Имя слишком короткое. Введите имя и фамилию.");
+        if (!kz.bay.parfume.shared.validation.RegistrationFields.validName(text)) {
+            telegramBotService.notifyUser(session.getChatId(), "Имя должно содержать от 3 до 120 символов. Введите имя и фамилию.");
             return;
         }
         session.setFullName(text);
@@ -194,7 +194,7 @@ public class TelegramUpdateRouter {
     }
 
     private void handleEmail(TelegramRegistrationSession session, String text) {
-        if (!text.contains("@") || text.length() < 5) {
+        if (!kz.bay.parfume.shared.validation.RegistrationFields.validEmail(text)) {
             telegramBotService.notifyUser(session.getChatId(), "Email выглядит некорректно. Введите email ещё раз.");
             return;
         }
@@ -219,6 +219,10 @@ public class TelegramUpdateRouter {
             return;
         }
 
+        if (!kz.bay.parfume.shared.validation.RegistrationFields.validName(session.getFullName())) {
+            session.setStep(STEP_FULL_NAME); sessionRepository.save(session);
+            telegramBotService.notifyUser(session.getChatId(), "Введите ФИО от 3 до 120 символов."); return;
+        }
         session.setRequestedRole(role);
         sessionRepository.save(session);
 
@@ -234,6 +238,8 @@ public class TelegramUpdateRouter {
             sessionRepository.delete(session);
             telegramBotService.notifyUserAndRemoveKeyboard(session.getChatId(), "Заявка отправлена ADMIN на проверку. После подтверждения придёт ссылка для создания пароля.");
         } catch (ApiException ex) {
+            session.setStep(STEP_EMAIL);
+            sessionRepository.save(session);
             telegramBotService.notifyUser(session.getChatId(), ex.getMessage());
         }
     }

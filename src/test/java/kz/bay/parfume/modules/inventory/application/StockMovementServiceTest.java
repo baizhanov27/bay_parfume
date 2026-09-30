@@ -40,7 +40,7 @@ class StockMovementServiceTest {
 
         assertThat(response.id()).isEqualTo(11L);
         assertThat(response.perfumeId()).isEqualTo(3L);
-        assertThat(response.delta()).isEqualTo(5);
+        assertThat(response.delta()).isEqualByComparingTo("5");
         assertThat(response.reason()).isEqualTo("Корректировка остатка");
         assertThat(response.sourceType()).isEqualTo("SYSTEM");
         assertThat(response.sourceId()).isEqualTo(99L);
@@ -72,6 +72,6 @@ class StockMovementServiceTest {
 
         assertThat(responses).hasSize(1);
         assertThat(responses.getFirst().sourceType()).isEqualTo("SALE");
-        assertThat(responses.getFirst().delta()).isEqualTo(-2);
+        assertThat(responses.getFirst().delta()).isEqualByComparingTo("-2");
     }
 }

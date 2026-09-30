@@ -5,14 +5,13 @@ import kz.bay.parfume.modules.identity.domain.User;
 import kz.bay.parfume.modules.identity.domain.UserStatus;
 import kz.bay.parfume.modules.identity.persistence.UserRepository;
 import kz.bay.parfume.shared.security.Role;
-import java.util.LinkedHashSet;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
-import org.springframework.web.client.RestClient;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 
@@ -22,7 +21,7 @@ import java.util.Map;
 public class TelegramBotService implements kz.bay.parfume.shared.notification.NotificationGateway {
 
     private final TelegramProperties properties;
-    private final RestClient.Builder restClientBuilder;
+    private final TelegramOutbox outbox;
     private final UserRepository userRepository;
 
     public void notifyAdmins(String message) {
@@ -97,30 +96,12 @@ public class TelegramBotService implements kz.bay.parfume.shared.notification.No
 
     private void sendMessage(String chatId, String message, Map<String, Object> replyMarkup) {
         if (!StringUtils.hasText(chatId)) {
-            log.info("Telegram notification skipped, chatId is empty: {}", message);
+            log.info("Telegram notification skipped: missing recipient");
             return;
         }
-        if (!StringUtils.hasText(properties.botToken())) {
-            log.info("Telegram notification to {}: {}", chatId, message);
-            return;
-        }
-
-        try {
-            Map<String, Object> body = new LinkedHashMap<>();
-            body.put("chat_id", chatId);
-            body.put("text", message);
-            if (replyMarkup != null) {
-                body.put("reply_markup", replyMarkup);
-            }
-
-            restClientBuilder.build()
-                    .post()
-                    .uri("https://api.telegram.org/bot{token}/sendMessage", properties.botToken())
-                    .body(body)
-                    .retrieve()
-                    .toBodilessEntity();
-        } catch (RuntimeException ex) {
-            log.warn("Telegram notification failed for chatId={}: {}", chatId, ex.getMessage());
-        }
+        Map<String,Object> body = new LinkedHashMap<>();
+        body.put("chat_id", chatId); body.put("text", message);
+        if (replyMarkup != null) body.put("reply_markup", replyMarkup);
+        outbox.enqueue(body);
     }
 }

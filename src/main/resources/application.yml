@@ -1,7 +1,15 @@
 server:
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: ${TRUSTED_PROXY_PATTERN:}
   port: ${APP_PORT:8081}
 
 spring:
+  task:
+    scheduling:
+      pool:
+        size: 2
   config:
     import: optional:file:.env[.properties]
 
@@ -32,6 +40,7 @@ springdoc:
     path: /swagger-ui.html
 
 app:
+  notification-encryption-key: ${NOTIFICATION_ENCRYPTION_KEY:${app.jwt.secret}}
   production-mode: ${APP_PRODUCTION_MODE:false}
   frontend-origin: ${FRONTEND_ORIGIN:http://localhost:5174}
   cors:
