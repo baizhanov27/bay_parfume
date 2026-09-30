@@ -1,5 +1,7 @@
 # Запуск BAY Parfume на тестовом / временном сервере
 
+Production compose требует HTTPS. Перед запуском выполните шаги из [TLS_SETUP.md](TLS_SETUP.md). HTTP обслуживает только redirect и `/healthz`; интерфейс и API доступны по HTTPS.
+
 Этот вариант запускает проект на сервере через Docker Compose:
 
 - `postgres` — база PostgreSQL;
@@ -14,7 +16,8 @@
 - Linux, например Ubuntu;
 - Docker;
 - Docker Compose plugin;
-- открытым портом `80`.
+- доменом, направленным на сервер, и открытыми портами `80` и `443`;
+- доверенным TLS-сертификатом для этого домена.
 
 Глобальный Maven и Node.js на сервере не нужны: сборка происходит внутри Docker-контейнеров.
 
@@ -47,7 +50,7 @@ cp .env.server.example .env.server
 Открой `.env.server` и заполни:
 
 ```env
-FRONTEND_ORIGIN=http://SERVER_IP
+FRONTEND_ORIGIN=https://YOUR_DOMAIN
 APP_PORT=8081
 
 POSTGRES_DB=bay_parfume
@@ -57,7 +60,7 @@ POSTGRES_HOST=postgres
 POSTGRES_PORT=5432
 
 JWT_SECRET=replace_with_long_random_secret_at_least_32_characters
-JWT_TTL_MINUTES=720
+JWT_TTL_MINUTES=60
 
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_ADMIN_CHAT_IDS=
@@ -68,7 +71,7 @@ PUBLIC_HTTP_PORT=80
 Для `FRONTEND_ORIGIN` поставь адрес временного сервера, например:
 
 ```env
-FRONTEND_ORIGIN=http://123.123.123.123
+FRONTEND_ORIGIN=https://YOUR_DOMAIN
 ```
 
 Для `JWT_SECRET` сгенерируй длинную случайную строку.
@@ -104,19 +107,19 @@ docker logs -f bay-parfume-frontend
 Frontend:
 
 ```text
-http://SERVER_IP
+https://YOUR_DOMAIN
 ```
 
 Health endpoint:
 
 ```text
-http://SERVER_IP/api/health
+https://YOUR_DOMAIN/api/health
 ```
 
-Swagger:
+Swagger (только если явно включён `OPENAPI_ENABLED=true`; в production-примере отключён):
 
 ```text
-http://SERVER_IP/swagger-ui.html
+https://YOUR_DOMAIN/swagger-ui.html
 ```
 
 ## 6. Обновление проекта на сервере
@@ -146,15 +149,15 @@ docker compose -f docker-compose.server.yml --env-file .env.server down -v
 ## 8. Важные замечания
 
 1. `.env.server` нельзя коммитить в Git.
-2. `TELEGRAM_BOT_TOKEN` для теста можно оставить пустым, потому что текущий `TelegramBotService` только логирует уведомления.
+2. Для Telegram-регистрации и доставки уведомлений нужны рабочий `TELEGRAM_BOT_TOKEN`, секреты и настроенный webhook. Пустой токен не позволяет проверить эти сценарии.
 3. Если порт `80` занят, поменяй в `.env.server`:
 
 ```env
 PUBLIC_HTTP_PORT=8080
 ```
 
-Тогда открывай:
+Это меняет только HTTP-порт перенаправления. HTTPS остаётся на порту 443; открывай:
 
 ```text
-http://SERVER_IP:8080
+https://YOUR_DOMAIN
 ```

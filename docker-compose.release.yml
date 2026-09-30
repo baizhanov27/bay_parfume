@@ -1,0 +1,8 @@
+# Overlay for images built by GitHub Actions. Requires Docker Compose 2.24+.
+services:
+  backend:
+    build: !reset null
+    image: ${BACKEND_IMAGE:?Set BACKEND_IMAGE to a published digest}
+  frontend:
+    build: !reset null
+    image: ${FRONTEND_IMAGE:?Set FRONTEND_IMAGE to a published digest}

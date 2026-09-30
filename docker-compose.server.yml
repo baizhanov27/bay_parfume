@@ -34,6 +34,7 @@ services:
       APP_PORT: 8081
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
+      TRUSTED_PROXY_PATTERN: '${TRUSTED_PROXY_PATTERN:-172[.]30[.]27[.]10}'
     depends_on:
       postgres:
         condition: service_healthy
@@ -62,20 +63,26 @@ services:
     cap_drop:
       - ALL
     tmpfs:
+      - /tmp:mode=1777
       - /var/cache/nginx
       - /var/run
     depends_on:
       backend:
         condition: service_healthy
     ports:
-      - "${PUBLIC_HTTP_PORT:-80}:80"
+      - "${PUBLIC_HTTP_PORT:-80}:8080"
+      - "443:8443"
+    volumes:
+      - ./frontend/nginx.server.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${TLS_CERT_DIR:?Set TLS_CERT_DIR to a directory with fullchain.pem and privkey.pem}:/etc/nginx/tls:ro
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost/ >/dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1 || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 10
     networks:
-      - bay_parfume_net
+      bay_parfume_net:
+        ipv4_address: ${FRONTEND_PROXY_IP:-172.30.27.10}
 
 volumes:
   bay_parfume_pgdata:
@@ -83,3 +90,6 @@ volumes:
 networks:
   bay_parfume_net:
     driver: bridge
+    ipam:
+      config:
+        - subnet: ${APP_NETWORK_SUBNET:-172.30.27.0/24}
