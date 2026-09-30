@@ -18,6 +18,9 @@ public class RefreshToken extends BaseEntity {
     @Column(nullable = false)
     private Long userId;
 
+    @Column(nullable = false)
+    private java.util.UUID familyId = java.util.UUID.randomUUID();
+
     @Column(nullable = false, unique = true, length = 128)
     private String tokenHash;
 

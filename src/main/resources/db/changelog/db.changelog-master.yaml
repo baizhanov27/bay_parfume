@@ -421,6 +421,26 @@ databaseChangeLog:
               ALTER TABLE sale_items DROP CONSTRAINT IF EXISTS chk_sale_items_unit_price_non_negative;
               ALTER TABLE sale_items ADD CONSTRAINT chk_sale_items_unit_price_positive CHECK (unit_price > 0);
 
+  # Runs before legacy 011 without modifying its published checksum.
+  - changeSet:
+      id: 020-pre011-business-date-backfill
+      author: codex
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: 0
+            sql: SELECT COUNT(*) FROM databasechangelog WHERE id = '011-mobile-ux-ml-sales-and-daily-shift-number' AND author = 'codex'
+      changes:
+        - sql:
+            dbms: postgresql
+            sql: |
+              ALTER TABLE cash_shifts ADD COLUMN IF NOT EXISTS daily_shift_number INT;
+              WITH ranked AS (
+                  SELECT id, ROW_NUMBER() OVER (PARTITION BY (opened_at AT TIME ZONE 'Asia/Bishkek')::date ORDER BY opened_at, id) AS rn
+                  FROM cash_shifts
+              )
+              UPDATE cash_shifts c SET daily_shift_number = ranked.rn FROM ranked WHERE c.id = ranked.id;
+
   - changeSet:
       id: 011-mobile-ux-ml-sales-and-daily-shift-number
       author: codex
@@ -593,3 +613,26 @@ databaseChangeLog:
                   AND non_cash_amount >= 0
                   AND cash_amount + non_cash_amount = total_amount
               );
+
+  - include:
+      file: db/changelog/018-refresh-families.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/019-sale-request-hash.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/020-database-invariants.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/022-cash-business-date.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/023-delivery-and-read-model.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/024-mixture-and-search.yaml

@@ -53,15 +53,16 @@ public class AuthService {
 
     @Transactional
     public AuthResponse login(LoginRequest request) {
-        User user = userRepository.findByEmailIgnoreCase(request.email())
+        kz.bay.parfume.shared.security.PasswordPolicy.requireBcryptLength(request.password());
+        User user = userRepository.findByEmailForUpdate(request.email())
                 .orElseThrow(() -> {
-                    auditLogService.log(null, "LOGIN_FAILED_UNKNOWN_EMAIL", "USER", null, normalizeEmail(request.email()));
+                    auditLogService.logSecurityFailure(null, "LOGIN_FAILED_UNKNOWN_EMAIL", "USER", null, normalizeEmail(request.email()));
                     return new ApiException(HttpStatus.UNAUTHORIZED, "Неверный email или пароль");
                 });
 
         ensureUserCanAuthenticate(user);
         if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            auditLogService.log(user.getId(), "LOGIN_FAILED_BAD_PASSWORD", "USER", user.getId(), "Неверный пароль");
+            auditLogService.logSecurityFailure(user.getId(), "LOGIN_FAILED_BAD_PASSWORD", "USER", user.getId(), "Неверный пароль");
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Неверный email или пароль");
         }
 
@@ -69,20 +70,27 @@ public class AuthService {
         return issueTokenPair(user);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = RefreshReplayException.class)
     public AuthResponse refresh(RefreshTokenRequest request) {
-        OffsetDateTime now = OffsetDateTime.now();
         String tokenHash = hashToken(request.refreshToken());
+        Long userId = refreshTokenRepository.findUserIdByTokenHash(tokenHash)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Refresh token недействителен"));
+        User user = userRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Пользователь не найден"));
         RefreshToken refreshToken = refreshTokenRepository.findByTokenHash(tokenHash)
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Refresh token недействителен"));
+        OffsetDateTime now = OffsetDateTime.now();
+        if (refreshToken.isRevoked() && "ROTATED".equals(refreshToken.getRevokeReason())) {
+            refreshTokenRepository.revokeFamily(refreshToken.getFamilyId(), now, "REPLAY");
+            // Commit revocation even though the HTTP response is 401.
+            throw new RefreshReplayException();
+        }
         if (refreshToken.isRevoked() || refreshToken.isExpired(now)) {
-            auditLogService.log(refreshToken.getUserId(), "AUTH_REFRESH_TOKEN_REJECTED", "USER", refreshToken.getUserId(),
+            auditLogService.logSecurityFailure(refreshToken.getUserId(), "AUTH_REFRESH_TOKEN_REJECTED", "USER", refreshToken.getUserId(),
                     refreshToken.isRevoked() ? "Refresh token already revoked" : "Refresh token expired");
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Refresh token истёк или отозван");
         }
 
-        User user = userRepository.findById(refreshToken.getUserId())
-                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Пользователь refresh token не найден"));
         ensureUserCanAuthenticate(user);
 
         refreshToken.setLastUsedAt(now);
@@ -91,19 +99,19 @@ public class AuthService {
         refreshTokenRepository.save(refreshToken);
 
         auditLogService.log(user.getId(), "AUTH_TOKEN_REFRESHED", "USER", user.getId(), "Refresh token rotated");
-        return issueTokenPair(user);
+        return issueTokenPair(user, refreshToken.getFamilyId());
     }
 
     @Transactional
     public void logout(LogoutRequest request) {
-        refreshTokenRepository.findByTokenHash(hashToken(request.refreshToken()))
-                .filter(token -> !token.isRevoked())
-                .ifPresent(token -> {
-                    token.setRevokedAt(OffsetDateTime.now());
-                    token.setRevokeReason("LOGOUT");
-                    refreshTokenRepository.save(token);
-                    auditLogService.log(token.getUserId(), "LOGOUT", "USER", token.getUserId(), "Refresh token revoked");
-                });
+        String hash = hashToken(request.refreshToken());
+        refreshTokenRepository.findUserIdByTokenHash(hash).ifPresent(userId -> {
+            userRepository.findByIdForUpdate(userId).orElseThrow();
+            refreshTokenRepository.findByTokenHash(hash).ifPresent(token -> {
+                refreshTokenRepository.revokeFamily(token.getFamilyId(), OffsetDateTime.now(), "LOGOUT");
+                auditLogService.log(token.getUserId(), "LOGOUT", "USER", token.getUserId(), "Refresh token revoked");
+            });
+        });
     }
 
     @Transactional(readOnly = true)
@@ -126,20 +134,25 @@ public class AuthService {
 
     @Transactional
     public void setupPassword(PasswordSetupRequest request) {
+        kz.bay.parfume.shared.security.PasswordPolicy.requireBcryptLength(request.password());
         PasswordSetupToken token = passwordSetupTokenRepository.findByTokenHashAndUsedAtIsNull(hashToken(request.token()))
                 .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Ссылка для создания пароля недействительна"));
         if (token.getExpiresAt().isBefore(OffsetDateTime.now())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Срок действия ссылки истёк");
         }
 
-        User user = userRepository.findById(token.getUserId())
+        User user = userRepository.findByIdForUpdate(token.getUserId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Пользователь не найден"));
+        if (user.getStatus() != UserStatus.PENDING_PASSWORD) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Установка пароля недоступна для текущего статуса пользователя");
+        }
+        if (passwordSetupTokenRepository.consume(token.getTokenHash(), OffsetDateTime.now()) != 1) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Ссылка для создания пароля недействительна или истекла");
+        }
         user.setPasswordHash(passwordEncoder.encode(request.password()));
         user.setStatus(UserStatus.ACTIVE);
         userRepository.save(user);
 
-        token.setUsedAt(OffsetDateTime.now());
-        passwordSetupTokenRepository.save(token);
         refreshTokenRepository.deleteAllByUserId(user.getId());
 
         auditLogService.log(user.getId(), "PASSWORD_CREATED", "USER", user.getId(), "Пользователь создал пароль и активировал доступ");
@@ -148,21 +161,25 @@ public class AuthService {
 
     private void ensureUserCanAuthenticate(User user) {
         if (user.getStatus() == UserStatus.DISABLED) {
-            notifications.notifyAdmins("Попытка входа отключённого пользователя: " + user.getEmail());
-            auditLogService.log(user.getId(), "LOGIN_DISABLED_USER", "USER", user.getId(), "Попытка входа отключённого пользователя");
+            auditLogService.logSecurityFailure(user.getId(), "LOGIN_DISABLED_USER", "USER", user.getId(), "Попытка входа отключённого пользователя");
             throw new ApiException(HttpStatus.FORBIDDEN, "Доступ пользователя отключён");
         }
         if (user.getStatus() == UserStatus.PENDING_PASSWORD || user.getPasswordHash() == null) {
-            auditLogService.log(user.getId(), "LOGIN_PENDING_PASSWORD", "USER", user.getId(), "Попытка входа без созданного пароля");
+            auditLogService.logSecurityFailure(user.getId(), "LOGIN_PENDING_PASSWORD", "USER", user.getId(), "Попытка входа без созданного пароля");
             throw new ApiException(HttpStatus.FORBIDDEN, "Сначала нужно создать пароль");
         }
     }
 
     private AuthResponse issueTokenPair(User user) {
+        return issueTokenPair(user, java.util.UUID.randomUUID());
+    }
+
+    private AuthResponse issueTokenPair(User user, java.util.UUID familyId) {
         OffsetDateTime refreshExpiresAt = OffsetDateTime.now().plusDays(refreshTtlDays);
         String rawRefreshToken = generateRefreshToken();
         RefreshToken refreshToken = new RefreshToken();
         refreshToken.setUserId(user.getId());
+        refreshToken.setFamilyId(familyId);
         refreshToken.setTokenHash(hashToken(rawRefreshToken));
         refreshToken.setCreatedAt(OffsetDateTime.now());
         refreshToken.setExpiresAt(refreshExpiresAt);
@@ -178,6 +195,12 @@ public class AuthService {
                 user.getRole().name(),
                 user.getFullName()
         );
+    }
+
+    private static final class RefreshReplayException extends ApiException {
+        private RefreshReplayException() {
+            super(HttpStatus.UNAUTHORIZED, "Обнаружено повторное использование refresh token. Войдите заново.");
+        }
     }
 
     private String generateRefreshToken() {

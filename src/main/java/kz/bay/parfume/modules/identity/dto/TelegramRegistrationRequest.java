@@ -9,9 +9,9 @@ import kz.bay.parfume.shared.security.Role;
 public record TelegramRegistrationRequest(
         @NotBlank @Size(max = 120) String fullName,
         @NotBlank @Size(max = 40) String phone,
-        @Email @NotBlank @Size(max = 180) String email,
+        @Email @NotBlank @Size(max = 160) String email,
         @NotNull Role requestedRole,
-        @NotBlank @Size(max = 80) String telegramChatId,
-        @Size(max = 80) String telegramUserId
+        @NotBlank @Size(max = 64) String telegramChatId,
+        @Size(max = 64) String telegramUserId
 ) {
 }

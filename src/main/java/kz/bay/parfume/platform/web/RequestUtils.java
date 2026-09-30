@@ -12,14 +12,7 @@ public final class RequestUtils {
         if (request == null) {
             return "unknown";
         }
-        String forwardedFor = request.getHeader("X-Forwarded-For");
-        if (StringUtils.hasText(forwardedFor)) {
-            return truncate(forwardedFor.split(",")[0].trim(), 80);
-        }
-        String realIp = request.getHeader("X-Real-IP");
-        if (StringUtils.hasText(realIp)) {
-            return truncate(realIp.trim(), 80);
-        }
+        // Only the servlet container may resolve forwarded headers from explicitly trusted proxies.
         return truncate(request.getRemoteAddr(), 80);
     }
 

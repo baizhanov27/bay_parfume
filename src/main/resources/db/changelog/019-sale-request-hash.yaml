@@ -1,0 +1,9 @@
+databaseChangeLog:
+  - changeSet:
+      id: 019-sale-request-hash
+      author: codex
+      changes:
+        - addColumn:
+            tableName: sales
+            columns:
+              - column: { name: request_hash, type: VARCHAR(64) }

@@ -19,12 +19,13 @@ import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+@lombok.extern.slf4j.Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ErrorResponse> handleApi(ApiException ex, HttpServletRequest request) {
-        return error(ex.getStatus(), codeFor(ex.getStatus()), ex.getMessage(), Map.of(), request);
+        return error(ex.getStatus(), ex.getCode() == null ? codeFor(ex.getStatus()) : ex.getCode(), ex.getMessage(), Map.of(), request);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -73,9 +74,30 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.FORBIDDEN, "ACCESS_DENIED", "Недостаточно прав для действия", Map.of(), request);
     }
 
+    @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class,
+            org.springframework.web.bind.MissingRequestHeaderException.class})
+    public ResponseEntity<ErrorResponse> handleMalformed(Exception ex, HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST, "BAD_REQUEST", "Некорректное тело или отсутствует обязательный параметр запроса", Map.of(), request);
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMethod(org.springframework.web.HttpRequestMethodNotSupportedException ex, HttpServletRequest request) {
+        var body = error(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", "Метод запроса не поддерживается", Map.of(), request);
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).headers(ex.getHeaders()).body(body.getBody());
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMedia(Exception ex, HttpServletRequest request) {
+        return error(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE", "Тип содержимого не поддерживается", Map.of(), request);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception ex, HttpServletRequest request) {
-        return error(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_SERVER_ERROR", "Внутренняя ошибка сервера", Map.of(), request);
+        String requestId = java.util.UUID.randomUUID().toString();
+        log.error("Unhandled request failure requestId={} method={} errorType={} stack={}", requestId, request.getMethod(), ex.getClass().getName(), java.util.Arrays.toString(ex.getStackTrace()));
+        var response = error(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_SERVER_ERROR", "Внутренняя ошибка сервера. Код обращения: " + requestId, Map.of("requestId", requestId), request);
+        return ResponseEntity.status(500).header("X-Request-ID", requestId).body(response.getBody());
     }
 
     private ResponseEntity<ErrorResponse> error(HttpStatus status, String code, String message, Map<String, String> details, HttpServletRequest request) {

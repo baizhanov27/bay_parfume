@@ -1,0 +1,15 @@
+databaseChangeLog:
+  - changeSet:
+      id: 023-durable-telegram
+      author: codex
+      changes:
+        - sql:
+            sql: |
+              CREATE TABLE notification_outbox (id BIGSERIAL PRIMARY KEY, payload TEXT, status VARCHAR(16) NOT NULL DEFAULT 'PENDING', attempts INT NOT NULL DEFAULT 0, available_at TIMESTAMPTZ NOT NULL DEFAULT now(), created_at TIMESTAMPTZ NOT NULL DEFAULT now(), last_error VARCHAR(160));
+              CREATE INDEX idx_notification_due ON notification_outbox (available_at,id) WHERE status IN ('PENDING','SENDING');
+              CREATE TABLE telegram_inbox (update_id BIGINT PRIMARY KEY, processed_at TIMESTAMPTZ NOT NULL DEFAULT now());
+              CREATE TABLE telegram_inbox_failures (update_id BIGINT PRIMARY KEY, payload TEXT NOT NULL, attempts INT NOT NULL DEFAULT 1, status VARCHAR(16) NOT NULL DEFAULT 'RETRY', error_type VARCHAR(160) NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
+              CREATE TABLE telegram_poll_cursor (id INT PRIMARY KEY CHECK(id=1), next_offset BIGINT);
+              INSERT INTO telegram_poll_cursor(id) VALUES (1);
+              CREATE INDEX IF NOT EXISTS idx_sale_items_sale_id ON sale_items (sale_id);
+              CREATE INDEX IF NOT EXISTS idx_sales_trader_created_id ON sales(trader_id,created_at DESC,id DESC);

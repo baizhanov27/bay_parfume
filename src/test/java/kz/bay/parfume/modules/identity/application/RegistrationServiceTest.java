@@ -112,7 +112,7 @@ class RegistrationServiceTest {
     @Test
     void approve_createsPendingPasswordUserOneTimeTokenAndSendsPasswordLink() {
         RegistrationRequest registration = pendingRegistration(10L, Role.ADMIN);
-        when(registrationRequestRepository.findById(10L)).thenReturn(Optional.of(registration));
+        when(registrationRequestRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(registration));
         when(userRepository.existsByEmailIgnoreCase("admin@bay.kz")).thenReturn(false);
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
             User user = invocation.getArgument(0);
@@ -154,7 +154,7 @@ class RegistrationServiceTest {
     void approve_rejectsAlreadyProcessedRequest() {
         RegistrationRequest registration = pendingRegistration(10L, Role.TRADER);
         registration.setStatus(RegistrationStatus.REJECTED);
-        when(registrationRequestRepository.findById(10L)).thenReturn(Optional.of(registration));
+        when(registrationRequestRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(registration));
 
         assertThatThrownBy(() -> registrationService.approve(10L, new RegistrationDecisionRequest(null)))
                 .isInstanceOf(ApiException.class)
@@ -165,9 +165,22 @@ class RegistrationServiceTest {
     }
 
     @Test
+    void reject_cannotOverwriteApprovedRequestOrEmitRejection() {
+        RegistrationRequest registration = pendingRegistration(10L, Role.TRADER);
+        registration.setStatus(RegistrationStatus.APPROVED);
+        when(registrationRequestRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(registration));
+
+        assertThatThrownBy(() -> registrationService.reject(10L, new RegistrationDecisionRequest("late")))
+                .isInstanceOf(ApiException.class);
+        assertThat(registration.getStatus()).isEqualTo(RegistrationStatus.APPROVED);
+        verify(registrationRequestRepository, never()).save(any());
+        org.mockito.Mockito.verifyNoInteractions(notifications, auditLogService, userRepository, passwordSetupTokenRepository);
+    }
+
+    @Test
     void reject_marksRequestRejectedNotifiesUserAndWritesAuditLog() {
         RegistrationRequest registration = pendingRegistration(10L, Role.TRADER);
-        when(registrationRequestRepository.findById(10L)).thenReturn(Optional.of(registration));
+        when(registrationRequestRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(registration));
         when(registrationRequestRepository.save(any(RegistrationRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {

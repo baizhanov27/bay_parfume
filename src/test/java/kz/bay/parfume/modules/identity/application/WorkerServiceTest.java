@@ -40,14 +40,44 @@ class WorkerServiceTest {
     @Mock
     private AuditLogService auditLogService;
 
+    @Mock
+    private kz.bay.parfume.modules.identity.persistence.PasswordSetupTokenRepository passwordSetupTokenRepository;
+    @Mock
+    private kz.bay.parfume.modules.identity.persistence.RefreshTokenRepository refreshTokenRepository;
+
+    @Mock
+    private kz.bay.parfume.modules.identity.persistence.AdminInvariantLock adminInvariantLock;
+
     @InjectMocks
     private WorkerService workerService;
+
+    @Test
+    void enablingUserWithoutPasswordPreservesPasswordSetup() {
+        for (UserStatus previous : new UserStatus[]{UserStatus.DISABLED, UserStatus.PENDING_PASSWORD}) {
+            User trader = user(5L, Role.TRADER, previous);
+            when(userRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(trader));
+            when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+            WorkerResponse response = workerService.updateStatus(5L, new UserStatusUpdateRequest(UserStatus.ACTIVE, null));
+            assertThat(response.status()).isEqualTo(UserStatus.PENDING_PASSWORD);
+        }
+        verifyNoInteractions(passwordSetupTokenRepository, refreshTokenRepository);
+    }
+
+    @Test
+    void enablingUserWithPasswordRestoresActiveStatus() {
+        User trader = user(5L, Role.TRADER, UserStatus.DISABLED);
+        trader.setPasswordHash("existing-password-hash");
+        when(userRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(trader));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        assertThat(workerService.updateStatus(5L, new UserStatusUpdateRequest(UserStatus.ACTIVE, null)).status())
+                .isEqualTo(UserStatus.ACTIVE);
+    }
 
     @Test
     void updateStatus_disablesUserNotifiesUserAndWritesAuditLog() {
         User trader = user(5L, Role.TRADER, UserStatus.ACTIVE);
         trader.setTelegramChatId("100500");
-        when(userRepository.findById(5L)).thenReturn(Optional.of(trader));
+        when(userRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(trader));
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
@@ -56,6 +86,8 @@ class WorkerServiceTest {
             WorkerResponse response = workerService.updateStatus(5L, new UserStatusUpdateRequest(UserStatus.DISABLED, "уволен"));
 
             assertThat(response.status()).isEqualTo(UserStatus.DISABLED);
+            verify(passwordSetupTokenRepository).deleteAllByUserId(5L);
+            verify(refreshTokenRepository).deleteAllByUserId(5L);
             verify(notifications).notifyUser("100500", "Ваш доступ отключён. Причина: уволен");
             verify(auditLogService).log(1L, "USER_STATUS_UPDATED", "USER", 5L,
                     "status=ACTIVE->DISABLED; reason=уволен");
@@ -65,7 +97,7 @@ class WorkerServiceTest {
     @Test
     void updateStatus_rejectsSelfDisable() {
         User admin = user(1L, Role.ADMIN, UserStatus.ACTIVE);
-        when(userRepository.findById(1L)).thenReturn(Optional.of(admin));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(admin));
 
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
             security.when(() -> SecurityUtils.currentUserIdOr(null)).thenReturn(1L);
@@ -82,7 +114,7 @@ class WorkerServiceTest {
     @Test
     void updateStatus_rejectsLastActiveAdminDisable() {
         User admin = user(2L, Role.ADMIN, UserStatus.ACTIVE);
-        when(userRepository.findById(2L)).thenReturn(Optional.of(admin));
+        when(userRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(admin));
         when(userRepository.countByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE)).thenReturn(1L);
 
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
@@ -92,6 +124,10 @@ class WorkerServiceTest {
                     .isInstanceOf(ApiException.class)
                     .hasMessageContaining("Нельзя отключить последнего активного администратора");
 
+            var order = org.mockito.Mockito.inOrder(adminInvariantLock, userRepository);
+            order.verify(adminInvariantLock).acquire();
+            order.verify(userRepository).findByIdForUpdate(2L);
+            order.verify(userRepository).countByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE);
             verify(userRepository, never()).save(any());
         }
     }
@@ -99,7 +135,7 @@ class WorkerServiceTest {
     @Test
     void updateRole_changesTraderToAdminAndWritesAuditLog() {
         User trader = user(5L, Role.TRADER, UserStatus.ACTIVE);
-        when(userRepository.findById(5L)).thenReturn(Optional.of(trader));
+        when(userRepository.findByIdForUpdate(5L)).thenReturn(Optional.of(trader));
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
@@ -115,7 +151,7 @@ class WorkerServiceTest {
     @Test
     void updateRole_rejectsLastActiveAdminDowngrade() {
         User admin = user(2L, Role.ADMIN, UserStatus.ACTIVE);
-        when(userRepository.findById(2L)).thenReturn(Optional.of(admin));
+        when(userRepository.findByIdForUpdate(2L)).thenReturn(Optional.of(admin));
         when(userRepository.countByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE)).thenReturn(1L);
 
         try (MockedStatic<SecurityUtils> security = mockStatic(SecurityUtils.class)) {
@@ -125,6 +161,10 @@ class WorkerServiceTest {
                     .isInstanceOf(ApiException.class)
                     .hasMessageContaining("Нельзя изменить роль последнего активного администратора");
 
+            var order = org.mockito.Mockito.inOrder(adminInvariantLock, userRepository);
+            order.verify(adminInvariantLock).acquire();
+            order.verify(userRepository).findByIdForUpdate(2L);
+            order.verify(userRepository).countByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE);
             verify(userRepository, never()).save(any());
         }
     }

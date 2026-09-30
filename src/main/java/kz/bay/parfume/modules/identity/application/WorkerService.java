@@ -25,6 +25,9 @@ import java.util.List;
 public class WorkerService {
 
     private final UserRepository userRepository;
+    private final kz.bay.parfume.modules.identity.persistence.AdminInvariantLock adminInvariantLock;
+    private final kz.bay.parfume.modules.identity.persistence.PasswordSetupTokenRepository passwordSetupTokenRepository;
+    private final kz.bay.parfume.modules.identity.persistence.RefreshTokenRepository refreshTokenRepository;
     private final NotificationGateway notifications;
     private final AuditLogService auditLogService;
 
@@ -39,7 +42,8 @@ public class WorkerService {
     public WorkerResponse updateStatus(Long userId, UserStatusUpdateRequest request) {
         validateStatusTransitionRequest(request);
 
-        User user = userRepository.findById(userId)
+        adminInvariantLock.acquire();
+        User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Сотрудник не найден"));
         Long actorId = SecurityUtils.currentUserIdOr(null);
 
@@ -49,10 +53,15 @@ public class WorkerService {
         }
 
         UserStatus previousStatus = user.getStatus();
-        user.setStatus(request.status());
+        // Re-enabling an account without a password must preserve setup eligibility.
+        // ACTIVE would block both password setup and reissuing the setup link.
+        user.setStatus(request.status() == UserStatus.ACTIVE && !StringUtils.hasText(user.getPasswordHash())
+                ? UserStatus.PENDING_PASSWORD : request.status());
         User saved = userRepository.save(user);
 
         if (request.status() == UserStatus.DISABLED) {
+            passwordSetupTokenRepository.deleteAllByUserId(userId);
+            refreshTokenRepository.deleteAllByUserId(userId);
             notifications.notifyUser(saved.getTelegramChatId(), "Ваш доступ отключён." + formatReason(request.reason()));
         }
         auditLogService.log(actorId, "USER_STATUS_UPDATED", "USER", saved.getId(),
@@ -63,7 +72,8 @@ public class WorkerService {
 
     @Transactional
     public WorkerResponse updateRole(Long userId, UserRoleUpdateRequest request) {
-        User user = userRepository.findById(userId)
+        adminInvariantLock.acquire();
+        User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Сотрудник не найден"));
         Long actorId = SecurityUtils.currentUserIdOr(null);
 

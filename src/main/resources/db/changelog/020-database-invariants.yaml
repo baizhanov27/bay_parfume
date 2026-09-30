@@ -1,0 +1,23 @@
+databaseChangeLog:
+  - changeSet:
+      id: 020-enforce-global-open-shift
+      author: codex
+      preConditions:
+        - onFail: HALT
+        - onFailMessage: "Multiple OPEN cash shifts exist. Reconcile and close extra shifts before upgrading; no shifts will be closed automatically."
+        - sqlCheck:
+            expectedResult: 0
+            sql: SELECT CASE WHEN COUNT(*) > 1 THEN 1 ELSE 0 END FROM cash_shifts WHERE status = 'OPEN'
+      changes:
+        - sql:
+            dbms: postgresql
+            sql: CREATE UNIQUE INDEX IF NOT EXISTS uk_one_open_cash_shift_global ON cash_shifts (status) WHERE status = 'OPEN';
+  - changeSet:
+      id: 021-inventory-version
+      author: codex
+      changes:
+        - sql:
+            dbms: postgresql
+            sql: |
+              ALTER TABLE perfumes ADD COLUMN version BIGINT NOT NULL DEFAULT 0;
+              ALTER TABLE bottles ADD COLUMN version BIGINT NOT NULL DEFAULT 0;

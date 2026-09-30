@@ -1,0 +1,13 @@
+databaseChangeLog:
+  - changeSet:
+      id: 022-cash-business-date
+      author: codex
+      changes:
+        - sql:
+            dbms: postgresql
+            sql: |
+              ALTER TABLE cash_shifts ADD COLUMN business_date DATE;
+              UPDATE cash_shifts SET business_date = (opened_at AT TIME ZONE 'Asia/Bishkek')::date;
+              ALTER TABLE cash_shifts ALTER COLUMN business_date SET NOT NULL;
+              CREATE UNIQUE INDEX uk_cash_shifts_business_date_number ON cash_shifts (business_date, daily_shift_number);
+              DROP INDEX uk_cash_shifts_opened_date_daily_number;

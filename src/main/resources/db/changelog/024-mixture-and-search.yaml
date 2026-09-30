@@ -1,0 +1,67 @@
+databaseChangeLog:
+  - changeSet:
+      id: 024-mixture
+      author: codex
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE perfumes ALTER COLUMN stock_quantity TYPE NUMERIC(12,2);
+              ALTER TABLE stock_movements ALTER COLUMN delta TYPE NUMERIC(12,2);
+              ALTER TABLE sale_items ADD COLUMN oil_ml NUMERIC(12,2), ADD COLUMN water_ml NUMERIC(12,2);
+              ALTER TABLE sale_items ALTER COLUMN purchase_price_at_sale TYPE NUMERIC(16,4);
+              ALTER TABLE sale_items ADD CONSTRAINT ck_sale_mixture CHECK ((oil_ml IS NULL AND water_ml IS NULL) OR (item_type='PERFUME' AND oil_ml>0 AND water_ml>=0 AND oil_ml+water_ml=quantity));
+  - changeSet:
+      id: 024-fuzzy-search
+      author: codex
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              CREATE FUNCTION bay_edit_distance(a TEXT, b TEXT) RETURNS INT
+              LANGUAGE plpgsql IMMUTABLE STRICT AS $$
+              DECLARE prev INT[]; curr INT[]; older INT[]; i INT; j INT; cost INT;
+              BEGIN
+                IF length(a)=0 THEN RETURN length(b); END IF;
+                IF length(b)=0 THEN RETURN length(a); END IF;
+                SELECT array_agg(n) INTO prev FROM generate_series(0,length(b)) n;
+                older := prev;
+                FOR i IN 1..length(a) LOOP
+                  curr := ARRAY[i];
+                  FOR j IN 1..length(b) LOOP
+                    cost := CASE WHEN substr(a,i,1)=substr(b,j,1) THEN 0 ELSE 1 END;
+                    curr[j+1] := least(curr[j]+1,prev[j+1]+1,prev[j]+cost);
+                    IF i>1 AND j>1 AND substr(a,i,1)=substr(b,j-1,1) AND substr(a,i-1,1)=substr(b,j,1) THEN
+                      curr[j+1] := least(curr[j+1],older[j-1]+1);
+                    END IF;
+                  END LOOP;
+                  older := prev; prev := curr;
+                END LOOP;
+                RETURN prev[length(b)+1];
+              END $$;
+              CREATE FUNCTION bay_search_score(document TEXT, query TEXT) RETURNS DOUBLE PRECISION
+              LANGUAGE plpgsql IMMUTABLE AS $$
+              DECLARE doc TEXT := replace(translate(lower(coalesce(document,'')),'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ','абвгдеежзийклмнопрстуфхцчшщъыьэюя'),'ё','е');
+                q TEXT := replace(translate(lower(trim(coalesce(query,''))),'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ','абвгдеежзийклмнопрстуфхцчшщъыьэюя'),'ё','е');
+                token TEXT; word TEXT; best DOUBLE PRECISION; score DOUBLE PRECISION := 0;
+                distance INT; allowance INT; count_tokens INT := 0;
+              BEGIN
+                IF q='' THEN RETURN 1; END IF;
+                IF position(q in doc)>0 THEN RETURN 2; END IF;
+                FOR token IN SELECT regexp_split_to_table(q,'[^[:alnum:]а-я]+') LOOP
+                  IF token='' THEN CONTINUE; END IF;
+                  count_tokens := count_tokens+1; best := 0;
+                  IF position(token in doc)>0 THEN best := 1;
+                  ELSE
+                    allowance := CASE WHEN length(token)<3 THEN 0 WHEN length(token)<6 THEN 1 ELSE 2 END;
+                    FOR word IN SELECT regexp_split_to_table(doc,'[^[:alnum:]а-я]+') LOOP
+                      IF abs(length(token)-length(word))<=allowance AND length(word)<=160 THEN
+                        distance := bay_edit_distance(token,word);
+                        IF distance<=allowance THEN best := greatest(best,1.0-distance::float/greatest(length(token),length(word))); END IF;
+                      END IF;
+                    END LOOP;
+                  END IF;
+                  IF best=0 THEN RETURN 0; END IF;
+                  score := score+best;
+                END LOOP;
+                RETURN CASE WHEN count_tokens=0 THEN 0 ELSE score/count_tokens END;
+              END $$;

@@ -46,7 +46,7 @@ public class RegistrationService {
     @Value("${app.frontend-origin}")
     private String frontendOrigin;
 
-    @Transactional
+    @Transactional(noRollbackFor = ApiException.class)
     public RegistrationRequestResponse createFromTelegram(TelegramRegistrationRequest request) {
         validateTelegramRegistrationRequest(request);
 
@@ -96,7 +96,7 @@ public class RegistrationService {
 
     @Transactional
     public void approve(Long requestId, RegistrationDecisionRequest request) {
-        RegistrationRequest registration = registrationRequestRepository.findById(requestId)
+        RegistrationRequest registration = registrationRequestRepository.findByIdForUpdate(requestId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Заявка не найдена"));
         if (registration.getStatus() != RegistrationStatus.PENDING) {
             throw new ApiException(HttpStatus.CONFLICT, "Заявка уже обработана");
@@ -137,7 +137,7 @@ public class RegistrationService {
 
     @Transactional
     public void reject(Long requestId, RegistrationDecisionRequest request) {
-        RegistrationRequest registration = registrationRequestRepository.findById(requestId)
+        RegistrationRequest registration = registrationRequestRepository.findByIdForUpdate(requestId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Заявка не найдена"));
         if (registration.getStatus() != RegistrationStatus.PENDING) {
             throw new ApiException(HttpStatus.CONFLICT, "Заявка уже обработана");
@@ -152,6 +152,22 @@ public class RegistrationService {
 
         notifications.notifyUser(registration.getTelegramChatId(), "Регистрация отклонена." + (adminComment == null ? "" : " Причина: " + adminComment));
         auditLogService.log(actorId, "REGISTRATION_REJECTED", "REGISTRATION_REQUEST", registration.getId(), adminComment);
+    }
+
+    @Transactional
+    public void reissuePasswordSetup(Long userId) {
+        User user = userRepository.findByIdForUpdate(userId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Сотрудник не найден"));
+        if (user.getStatus() != UserStatus.PENDING_PASSWORD) throw new ApiException(HttpStatus.CONFLICT, "Ссылка доступна только до активации аккаунта");
+        if (!StringUtils.hasText(user.getTelegramChatId())) throw new ApiException(HttpStatus.CONFLICT, "У сотрудника нет Telegram chat ID");
+        passwordSetupTokenRepository.deleteAllByUserId(userId);
+        String rawToken = UUID.randomUUID().toString() + UUID.randomUUID();
+        PasswordSetupToken token = new PasswordSetupToken();
+        token.setUserId(userId); token.setTokenHash(authService.hashToken(rawToken));
+        token.setCreatedAt(OffsetDateTime.now()); token.setExpiresAt(OffsetDateTime.now().plusHours(24));
+        passwordSetupTokenRepository.save(token);
+        notifications.notifyUser(user.getTelegramChatId(), "Новая ссылка для создания пароля: " + buildPasswordSetupLink(rawToken));
+        auditLogService.log(SecurityUtils.currentUserIdOr(null), "PASSWORD_SETUP_REISSUED", "USER", userId, "Previous setup tokens revoked");
     }
 
     private String buildPasswordSetupLink(String rawToken) {
@@ -174,22 +190,22 @@ public class RegistrationService {
         if (request == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Данные регистрации не переданы");
         }
-        if (!StringUtils.hasText(request.fullName()) || request.fullName().trim().length() < 3 || request.fullName().trim().length() > 120) {
+        if (!kz.bay.parfume.shared.validation.RegistrationFields.validName(request.fullName())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Имя должно быть от 3 до 120 символов");
         }
         if (!StringUtils.hasText(request.phone()) || !PHONE_PATTERN.matcher(request.phone().trim()).matches()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Телефон выглядит некорректно");
         }
-        if (!StringUtils.hasText(request.email()) || !EMAIL_PATTERN.matcher(normalizeEmail(request.email())).matches() || normalizeEmail(request.email()).length() > 180) {
+        if (!kz.bay.parfume.shared.validation.RegistrationFields.validEmail(request.email())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Email выглядит некорректно");
         }
         if (request.requestedRole() != Role.ADMIN && request.requestedRole() != Role.TRADER) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Роль должна быть ADMIN или TRADER");
         }
-        if (!StringUtils.hasText(request.telegramChatId()) || request.telegramChatId().trim().length() > 80) {
+        if (!StringUtils.hasText(request.telegramChatId()) || request.telegramChatId().trim().length() > 64) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Telegram chat id не передан или слишком длинный");
         }
-        if (StringUtils.hasText(request.telegramUserId()) && request.telegramUserId().trim().length() > 80) {
+        if (StringUtils.hasText(request.telegramUserId()) && request.telegramUserId().trim().length() > 64) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Telegram user id слишком длинный");
         }
     }

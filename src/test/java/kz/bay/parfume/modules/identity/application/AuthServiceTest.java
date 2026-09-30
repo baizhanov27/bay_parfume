@@ -69,7 +69,7 @@ class AuthServiceTest {
     @Test
     void login_returnsAccessAndRefreshToken() {
         User user = activeUser();
-        when(userRepository.findByEmailIgnoreCase("admin@bay.kz")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailForUpdate("admin@bay.kz")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("password123", user.getPasswordHash())).thenReturn(true);
         when(jwtService.issueToken(1L, "admin@bay.kz", Role.ADMIN)).thenReturn("access-token");
         when(jwtService.getTtlSeconds()).thenReturn(3600L);
@@ -88,12 +88,12 @@ class AuthServiceTest {
     void login_rejectsDisabledUserAndNotifiesAdmin() {
         User user = activeUser();
         user.setStatus(UserStatus.DISABLED);
-        when(userRepository.findByEmailIgnoreCase("admin@bay.kz")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailForUpdate("admin@bay.kz")).thenReturn(Optional.of(user));
 
         assertThatThrownBy(() -> authService.login(new LoginRequest("admin@bay.kz", "password123")))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("Доступ пользователя отключён");
-        verify(notifications).notifyAdmins("Попытка входа отключённого пользователя: admin@bay.kz");
+        verify(auditLogService).logSecurityFailure(org.mockito.ArgumentMatchers.eq(1L),org.mockito.ArgumentMatchers.eq("LOGIN_DISABLED_USER"),org.mockito.ArgumentMatchers.eq("USER"),org.mockito.ArgumentMatchers.eq(1L),org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test
@@ -106,8 +106,10 @@ class AuthServiceTest {
         stored.setCreatedAt(OffsetDateTime.now().minusDays(1));
         stored.setExpiresAt(OffsetDateTime.now().plusDays(1));
 
+        when(refreshTokenRepository.findUserIdByTokenHash(authService.hashToken("refresh-token"))).thenReturn(Optional.of(1L));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(activeUser()));
         when(refreshTokenRepository.findByTokenHash(authService.hashToken("refresh-token"))).thenReturn(Optional.of(stored));
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(user));
         when(jwtService.issueToken(1L, "admin@bay.kz", Role.ADMIN)).thenReturn("new-access-token");
         when(jwtService.getTtlSeconds()).thenReturn(3600L);
         when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -115,6 +117,9 @@ class AuthServiceTest {
         AuthResponse response = authService.refresh(new RefreshTokenRequest("refresh-token"));
 
         assertThat(response.accessToken()).isEqualTo("new-access-token");
+        var saved = org.mockito.ArgumentCaptor.forClass(RefreshToken.class);
+        verify(refreshTokenRepository, org.mockito.Mockito.times(2)).save(saved.capture());
+        assertThat(saved.getAllValues().get(1).getFamilyId()).isEqualTo(stored.getFamilyId());
         assertThat(stored.getRevokedAt()).isNotNull();
         assertThat(stored.getRevokeReason()).isEqualTo("ROTATED");
     }
@@ -124,12 +129,12 @@ class AuthServiceTest {
     void login_rejectsPendingPasswordUser() {
         User user = activeUser();
         user.setStatus(UserStatus.PENDING_PASSWORD);
-        when(userRepository.findByEmailIgnoreCase("admin@bay.kz")).thenReturn(Optional.of(user));
+        when(userRepository.findByEmailForUpdate("admin@bay.kz")).thenReturn(Optional.of(user));
 
         assertThatThrownBy(() -> authService.login(new LoginRequest("admin@bay.kz", "password123")))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("Сначала нужно создать пароль");
-        verify(auditLogService).log(1L, "LOGIN_PENDING_PASSWORD", "USER", 1L, "Попытка входа без созданного пароля");
+        verify(auditLogService).logSecurityFailure(1L, "LOGIN_PENDING_PASSWORD", "USER", 1L, "Попытка входа без созданного пароля");
     }
 
     @Test
@@ -140,6 +145,8 @@ class AuthServiceTest {
         stored.setTokenHash(authService.hashToken("refresh-token"));
         stored.setCreatedAt(OffsetDateTime.now().minusDays(3));
         stored.setExpiresAt(OffsetDateTime.now().minusDays(1));
+        when(refreshTokenRepository.findUserIdByTokenHash(authService.hashToken("refresh-token"))).thenReturn(Optional.of(1L));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(activeUser()));
         when(refreshTokenRepository.findByTokenHash(authService.hashToken("refresh-token"))).thenReturn(Optional.of(stored));
 
         assertThatThrownBy(() -> authService.refresh(new RefreshTokenRequest("refresh-token")))
@@ -155,13 +162,13 @@ class AuthServiceTest {
         stored.setTokenHash(authService.hashToken("refresh-token"));
         stored.setCreatedAt(OffsetDateTime.now().minusDays(1));
         stored.setExpiresAt(OffsetDateTime.now().plusDays(1));
+        when(refreshTokenRepository.findUserIdByTokenHash(authService.hashToken("refresh-token"))).thenReturn(Optional.of(1L));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(activeUser()));
         when(refreshTokenRepository.findByTokenHash(authService.hashToken("refresh-token"))).thenReturn(Optional.of(stored));
-        when(refreshTokenRepository.save(any(RefreshToken.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         authService.logout(new LogoutRequest("refresh-token"));
 
-        assertThat(stored.getRevokedAt()).isNotNull();
-        assertThat(stored.getRevokeReason()).isEqualTo("LOGOUT");
+        verify(refreshTokenRepository).revokeFamily(org.mockito.ArgumentMatchers.eq(stored.getFamilyId()), any(), org.mockito.ArgumentMatchers.eq("LOGOUT"));
         verify(auditLogService).log(1L, "LOGOUT", "USER", 1L, "Refresh token revoked");
     }
 
@@ -192,14 +199,15 @@ class AuthServiceTest {
         token.setCreatedAt(OffsetDateTime.now());
         token.setExpiresAt(OffsetDateTime.now().plusHours(1));
         when(passwordSetupTokenRepository.findByTokenHashAndUsedAtIsNull(authService.hashToken("setup-token"))).thenReturn(Optional.of(token));
-        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(user));
+        when(passwordSetupTokenRepository.consume(any(), any())).thenReturn(1);
         when(passwordEncoder.encode("new-password")).thenReturn("encoded-password");
 
         authService.setupPassword(new PasswordSetupRequest("setup-token", "new-password"));
 
         assertThat(user.getPasswordHash()).isEqualTo("encoded-password");
         assertThat(user.getStatus()).isEqualTo(UserStatus.ACTIVE);
-        assertThat(token.getUsedAt()).isNotNull();
+        verify(passwordSetupTokenRepository).consume(org.mockito.ArgumentMatchers.eq(token.getTokenHash()), any());
         verify(refreshTokenRepository).deleteAllByUserId(1L);
         verify(auditLogService).log(1L, "PASSWORD_CREATED", "USER", 1L, "Пользователь создал пароль и активировал доступ");
         verify(notifications).notifyUser("12345", "Пароль создан. Теперь можно войти в web-приложение BAY Parfume.");
@@ -220,6 +228,63 @@ class AuthServiceTest {
             assertThat(response.role()).isEqualTo(Role.ADMIN);
             assertThat(response.status()).isEqualTo(UserStatus.ACTIVE);
         }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = UserStatus.class, names = {"DISABLED", "ACTIVE"})
+    void setupPassword_rejectsNonPendingUserWithoutChangingPassword(UserStatus status) {
+        User user = activeUser();
+        user.setStatus(status);
+        PasswordSetupToken token = setupToken();
+        when(passwordSetupTokenRepository.findByTokenHashAndUsedAtIsNull(token.getTokenHash()))
+                .thenReturn(Optional.of(token));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(user));
+        assertThatThrownBy(() -> authService.setupPassword(new PasswordSetupRequest("setup-token", "new-password")))
+                .isInstanceOf(ApiException.class);
+        assertThat(user.getStatus()).isEqualTo(status);
+        assertThat(user.getPasswordHash()).isEqualTo("hash");
+        org.mockito.Mockito.verifyNoInteractions(passwordEncoder, refreshTokenRepository, notifications);
+        verify(passwordSetupTokenRepository, org.mockito.Mockito.never()).consume(any(), any());
+    }
+
+    @Test
+    void setupPassword_rejectsAlreadyConsumedOrExpiredToken() {
+        User user = activeUser();
+        user.setStatus(UserStatus.PENDING_PASSWORD);
+        PasswordSetupToken token = setupToken();
+        when(passwordSetupTokenRepository.findByTokenHashAndUsedAtIsNull(token.getTokenHash()))
+                .thenReturn(Optional.of(token));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(user));
+        when(passwordSetupTokenRepository.consume(any(), any())).thenReturn(0);
+        assertThatThrownBy(() -> authService.setupPassword(new PasswordSetupRequest("setup-token", "new-password")))
+                .isInstanceOf(ApiException.class);
+        assertThat(user.getStatus()).isEqualTo(UserStatus.PENDING_PASSWORD);
+        assertThat(user.getPasswordHash()).isEqualTo("hash");
+        org.mockito.Mockito.verifyNoInteractions(passwordEncoder, refreshTokenRepository, notifications);
+    }
+
+    private PasswordSetupToken setupToken() {
+        PasswordSetupToken token = new PasswordSetupToken();
+        token.setUserId(1L);
+        token.setTokenHash(authService.hashToken("setup-token"));
+        token.setExpiresAt(OffsetDateTime.now().plusHours(1));
+        return token;
+    }
+
+    @Test
+    void refresh_replayRevokesEntireFamilyWithoutIssuingTokens() {
+        RefreshToken token = new RefreshToken();
+        token.setUserId(1L);
+        token.setRevokedAt(OffsetDateTime.now());
+        token.setRevokeReason("ROTATED");
+        when(refreshTokenRepository.findUserIdByTokenHash(any())).thenReturn(Optional.of(1L));
+        when(userRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(activeUser()));
+        when(refreshTokenRepository.findByTokenHash(any())).thenReturn(Optional.of(token));
+        assertThatThrownBy(() -> authService.refresh(new RefreshTokenRequest("old-token")))
+                .isInstanceOf(ApiException.class);
+        verify(refreshTokenRepository).revokeFamily(org.mockito.ArgumentMatchers.eq(token.getFamilyId()), any(), org.mockito.ArgumentMatchers.eq("REPLAY"));
+        org.mockito.Mockito.verifyNoInteractions(jwtService);
+        verify(refreshTokenRepository, org.mockito.Mockito.never()).save(any());
     }
 
     private User activeUser() {

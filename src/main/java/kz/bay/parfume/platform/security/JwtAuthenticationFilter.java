@@ -17,6 +17,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 
+@lombok.extern.slf4j.Slf4j
 @Component
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -51,8 +52,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                         authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                         SecurityContextHolder.getContext().setAuthentication(authentication);
                     });
-        } catch (RuntimeException ignored) {
+        } catch (io.jsonwebtoken.JwtException | IllegalArgumentException ignored) {
             SecurityContextHolder.clearContext();
+        } catch (RuntimeException failure) {
+            SecurityContextHolder.clearContext();
+            String id=java.util.UUID.randomUUID().toString();
+            log.error("Authentication dependency failure requestId={} errorType={} stack={}", id, failure.getClass().getName(), java.util.Arrays.toString(failure.getStackTrace()));
+            response.setStatus(503); response.setHeader("X-Request-ID",id); response.setContentType("application/json");
+            response.getWriter().write("{\"message\":\"Authentication temporarily unavailable\",\"requestId\":\""+id+"\"}");
+            return;
         }
 
         filterChain.doFilter(request, response);

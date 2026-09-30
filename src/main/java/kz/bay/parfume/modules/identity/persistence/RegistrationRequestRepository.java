@@ -9,6 +9,10 @@ import java.util.Optional;
 
 public interface RegistrationRequestRepository extends JpaRepository<RegistrationRequest, Long> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select r from RegistrationRequest r where r.id = :id")
+    Optional<RegistrationRequest> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") Long id);
+
     List<RegistrationRequest> findAllByStatusOrderByCreatedAtDesc(RegistrationStatus status);
 
     List<RegistrationRequest> findAllByOrderByCreatedAtDesc();

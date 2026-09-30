@@ -26,7 +26,7 @@ public class RegistrationAdminController {
 
     @GetMapping
     public ApiResponse<List<RegistrationRequestResponse>> pending(@RequestParam(required = false) RegistrationStatus status) {
-        return ApiResponse.ok(registrationService.getRequests(status));
+        throw new kz.bay.parfume.shared.exception.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "Используйте /api/workspace/registrations с page и size");
     }
 
     @PostMapping("/{id}/approve")

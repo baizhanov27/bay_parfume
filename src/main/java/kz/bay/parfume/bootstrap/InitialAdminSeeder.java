@@ -22,6 +22,9 @@ public class InitialAdminSeeder implements CommandLineRunner {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
 
+    @Value("${app.production-mode:false}")
+    private boolean productionMode;
+
     @Value("${app.initial-admin.email:}")
     private String email;
 
@@ -46,6 +49,9 @@ public class InitialAdminSeeder implements CommandLineRunner {
     @Override
     public void run(String... args) {
         seedInitialAdmin();
+        if (productionMode && userRepository.countByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE) == 0) {
+            throw new IllegalStateException("INITIAL_ADMIN_EMAIL и INITIAL_ADMIN_PASSWORD обязательны при отсутствии активного ADMIN");
+        }
         seedInitialTrader();
     }
 

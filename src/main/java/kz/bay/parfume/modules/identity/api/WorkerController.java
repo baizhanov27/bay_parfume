@@ -22,10 +22,17 @@ import java.util.List;
 public class WorkerController {
 
     private final WorkerService workerService;
+    private final kz.bay.parfume.modules.identity.application.RegistrationService registrationService;
+
+    @org.springframework.web.bind.annotation.PostMapping("/{id}/password-setup")
+    public ApiResponse<Void> reissuePasswordSetup(@PathVariable Long id) {
+        registrationService.reissuePasswordSetup(id);
+        return ApiResponse.ok("Новая ссылка поставлена в очередь доставки", null);
+    }
 
     @GetMapping
     public ApiResponse<List<WorkerResponse>> findAll() {
-        return ApiResponse.ok(workerService.findAll());
+        throw new kz.bay.parfume.shared.exception.ApiException(org.springframework.http.HttpStatus.BAD_REQUEST, "Используйте /api/workspace/workers с page и size");
     }
 
     @PatchMapping("/{id}/status")

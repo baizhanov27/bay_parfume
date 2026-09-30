@@ -15,8 +15,17 @@ import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class RateLimitService {
+
+    private final java.time.Clock clock;
+
+    public RateLimitService() {
+        this(java.time.Clock.systemUTC());
+    }
+
+    RateLimitService(java.time.Clock clock) {
+        this.clock = clock;
+    }
 
     private final Map<String, AttemptWindow> attempts = new ConcurrentHashMap<>();
 
@@ -33,8 +42,10 @@ public class RateLimitService {
     private long telegramWindowMinutes;
 
     public void checkLogin(String clientIp, String email) {
-        String normalizedEmail = StringUtils.hasText(email) ? email.trim().toLowerCase() : "unknown";
-        check("login:" + normalize(clientIp) + ":" + normalizedEmail, loginMaxAttempts, Duration.ofMinutes(loginWindowMinutes),
+        String normalizedEmail = StringUtils.hasText(email) ? email.trim().toLowerCase(java.util.Locale.ROOT) : "unknown";
+        check("login-ip:" + normalize(clientIp), loginMaxAttempts, Duration.ofMinutes(loginWindowMinutes),
+                "Слишком много попыток входа. Попробуйте позже.");
+        check("login-account:" + normalizedEmail, loginMaxAttempts, Duration.ofMinutes(loginWindowMinutes),
                 "Слишком много попыток входа. Попробуйте позже.");
     }
 
@@ -44,35 +55,34 @@ public class RateLimitService {
     }
 
     public void resetLogin(String clientIp, String email) {
-        String normalizedEmail = StringUtils.hasText(email) ? email.trim().toLowerCase() : "unknown";
-        attempts.remove("login:" + normalize(clientIp) + ":" + normalizedEmail);
+        String normalizedEmail = StringUtils.hasText(email) ? email.trim().toLowerCase(java.util.Locale.ROOT) : "unknown";
+        attempts.remove("login-account:" + normalizedEmail);
     }
 
     synchronized void check(String key, int maxAttempts, Duration window, String message) {
-        cleanupExpired(window.multipliedBy(2));
-        OffsetDateTime now = OffsetDateTime.now();
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        cleanupExpired(now);
         AttemptWindow current = attempts.get(key);
-        if (current == null || current.windowStart.plus(window).isBefore(now)) {
-            attempts.put(key, new AttemptWindow(now, 1));
+        if (current == null || !current.expiresAt.isAfter(now)) {
+            attempts.put(key, new AttemptWindow(now.plus(window), 1));
             return;
         }
-        int nextCount = current.count + 1;
-        attempts.put(key, new AttemptWindow(current.windowStart, nextCount));
+        int nextCount = current.count < Integer.MAX_VALUE ? current.count + 1 : current.count;
+        attempts.put(key, new AttemptWindow(current.expiresAt, nextCount));
         if (nextCount > maxAttempts) {
             log.warn("Rate limit exceeded: key={}, attempts={}, maxAttempts={}, window={}", key, nextCount, maxAttempts, window);
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, message);
         }
     }
 
-    private void cleanupExpired(Duration ttl) {
-        OffsetDateTime threshold = OffsetDateTime.now().minus(ttl);
-        attempts.entrySet().removeIf(entry -> entry.getValue().windowStart.isBefore(threshold));
+    private void cleanupExpired(OffsetDateTime now) {
+        attempts.entrySet().removeIf(entry -> !entry.getValue().expiresAt.isAfter(now));
     }
 
     private String normalize(String value) {
         return StringUtils.hasText(value) ? value.trim().toLowerCase() : "unknown";
     }
 
-    private record AttemptWindow(OffsetDateTime windowStart, int count) {
+    private record AttemptWindow(OffsetDateTime expiresAt, int count) {
     }
 }
