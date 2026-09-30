@@ -1,0 +1,21 @@
+[Unit]
+Description=BAY encrypted offsite PostgreSQL backup
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=/etc/bay-parfume/backup.env
+ExecStart=/usr/local/lib/bay-parfume/database-backup.sh backup
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=30min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/bay-backup /var/cache/bay-backup /opt/bay-parfume

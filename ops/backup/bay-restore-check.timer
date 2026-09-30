@@ -1,0 +1,10 @@
+[Unit]
+Description=Weekly BAY backup restoration test
+
+[Timer]
+OnCalendar=Sun *-*-* 04:07:00 UTC
+Persistent=true
+Unit=bay-restore-check.service
+
+[Install]
+WantedBy=timers.target

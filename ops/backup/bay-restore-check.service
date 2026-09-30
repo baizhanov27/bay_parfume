@@ -1,0 +1,19 @@
+[Unit]
+Description=Restore latest BAY offsite backup into an isolated PostgreSQL container
+Requires=docker.service
+After=docker.service network-online.target bay-backup.service
+Wants=network-online.target bay-backup.service
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=/etc/bay-parfume/backup.env
+ExecStart=/usr/local/lib/bay-parfume/database-backup.sh verify
+UMask=0077
+Nice=15
+TimeoutStartSec=45min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/bay-backup /var/cache/bay-backup /opt/bay-parfume

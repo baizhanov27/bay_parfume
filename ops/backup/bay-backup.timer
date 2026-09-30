@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up BAY database every 15 minutes
+
+[Timer]
+OnCalendar=*-*-* *:00,15,30,45:00
+Persistent=true
+AccuracySec=30s
+Unit=bay-backup.service
+
+[Install]
+WantedBy=timers.target
