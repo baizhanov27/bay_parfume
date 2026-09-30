@@ -1,11 +1,21 @@
+import { mixtureText } from '../features/sales/cart-item.js';
+import { createReportResource, reportForRange } from "../features/reports/resource.js";
+import { metricCard } from "../shared/ui/metric-card.js";
+import { ownSales as salesForUser, shiftRevenue } from "../features/sales/summary.js";
+import { stockAdjustment } from "../features/inventory/adjustment.js";
 import { icon } from '../shared/ui/icons.js';
-import { money, moneyOrDash, percent, stockMl, pieces, shiftDisplay, formatDateTime, formatAuditDate, formatTime, formatDate, addDays, initials, escapeHtml } from '../shared/lib/formatters.js';
+import { money, moneyOrDash, percent, stockMl, pieces, shiftDisplay, formatDateTime, formatAuditDate, formatTime, formatDate, addDays, setBusinessTimeZone, calendarRange, initials, escapeHtml } from '../shared/lib/formatters.js';
 import { stockText, quantityUnit, unitPriceTitle, stockTagText, stockTagClass, clampVolumeMl, itemMaxVolume, mapPerfume, mapBottle } from '../features/inventory/catalog.js';
 import { cartItemKey, cartLineDomKey, cartLineTotal, normalizePayment } from '../features/sales/cart-item.js';
+import { createCheckout } from '../features/sales/checkout.js';
 import { createCartModel } from '../features/sales/cart.js';
 import { apiClient, authStorage } from '../api/apiClient.js';
 
 const state = {
+  adminCatalogStats: null,
+  pageErrors: {},
+  remotePages: {},
+  profileSales: [], reportSales: [], reportExpenses: [], shiftTotal: 0,
   page: "cash",
   sidebarOpen: false,
   notificationsOpen: false,
@@ -14,7 +24,6 @@ const state = {
   bootstrapped: false,
   error: "",
   user: authStorage.getUser(),
-  token: authStorage.getToken(),
   currentShift: null,
   cart: [],
   payment: "CARD",
@@ -37,14 +46,14 @@ const state = {
   auditDateQuery: "",
   sales: [],
   report: null,
-  reportDate: new Date().toISOString().slice(0, 10),
-  reportFrom: new Date().toISOString().slice(0, 10),
-  reportTo: new Date().toISOString().slice(0, 10),
+  reportDate: formatDate(new Date()),
+  reportFrom: formatDate(new Date()),
+  reportTo: formatDate(new Date()),
   reportMode: "analysis",
   reportDetail: "sales",
   reportPeriod: "day",
-  topReportFrom: new Date().toISOString().slice(0, 10),
-  topReportTo: new Date().toISOString().slice(0, 10),
+  topReportFrom: formatDate(new Date()),
+  topReportTo: formatDate(new Date()),
   topReport: null,
   reportSalesQuery: "",
   reportSalesPayment: "ALL",
@@ -76,6 +85,19 @@ function createIdempotencyKey() {
   globalThis.crypto.getRandomValues(bytes);
   return Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
 }
+
+const checkout = createCheckout({
+  storage: localStorage,
+  newKey: createIdempotencyKey,
+  send: (payload, idempotencyKey) => apiClient.post("/sales", payload, { headers: { "Idempotency-Key": idempotencyKey } })
+});
+function pendingCheckout() { return state.user?.id != null ? checkout.pending(state.user.id) : null; }
+
+const periodResource = createReportResource({ get: apiClient.get, sessionKey: authStorage.sessionKey, changed: () => render() });
+const topResource = createReportResource({ get: apiClient.get, sessionKey: authStorage.sessionKey, changed: () => render() });
+let reportSequence = 0;
+let workspaceSequence = 0;
+let adminSequence = 0;
 
 const pageSizeOptions = [5, 10, 20];
 
@@ -114,25 +136,7 @@ function renderPreservingInput(inputId, selectionStart, selectionEnd) {
 }
 
 function reportRange(type = "day", baseDate = state.reportDate || formatDate(new Date())) {
-  const base = new Date(`${baseDate}T12:00:00`);
-  let from = new Date(base);
-  let to = new Date(base);
-  if (type === "week") {
-    const day = (base.getDay() + 6) % 7;
-    from = addDays(base, -day);
-    to = addDays(from, 6);
-  } else if (type === "month") {
-    from = new Date(base.getFullYear(), base.getMonth(), 1, 12);
-    to = new Date(base.getFullYear(), base.getMonth() + 1, 0, 12);
-  } else if (type === "quarter") {
-    const quarterStartMonth = Math.floor(base.getMonth() / 3) * 3;
-    from = new Date(base.getFullYear(), quarterStartMonth, 1, 12);
-    to = new Date(base.getFullYear(), quarterStartMonth + 3, 0, 12);
-  } else if (type === "year") {
-    from = new Date(base.getFullYear(), 0, 1, 12);
-    to = new Date(base.getFullYear(), 11, 31, 12);
-  }
-  return { from: formatDate(from), to: formatDate(to) };
+  return calendarRange(type, baseDate);
 }
 
 function reportPeriodTitle(type = state.reportPeriod) {
@@ -192,7 +196,7 @@ function renderProductVisual(item, options = {}) {
   const image = item?.imageDataUrl
     ? `<button type="button" class="product-photo-button" data-action="open-product-photo" data-kind="${item.kind || "PERFUME"}" data-id="${item.id}" aria-label="Открыть фото ${escapeHtml(item.name || "товара")}"><img class="product-photo" src="${escapeHtml(item.imageDataUrl)}" alt="${escapeHtml(item.name || "Фото товара")}"></button>`
     : `<div class="bottle ${bottleClass}" style="--bottle-color:${item?.bottle};--cap-color:${item?.cap}"></div>`;
-  return `<div class="product-visual${visualClass}" style="--visual-bg:${item?.bg || "#eee8e3"}"><span class="stock-tag ${stockTagClass(item)}">${stockTagText(item)}</span>${image}</div>`;
+  return `<div class="product-visual${visualClass}" style="--visual-bg:${item?.bg || "#eee8e3"}"><span class="stock-tag ${stockTagClass(item)}">${stockTagText(item)}</span>${image}${item?.hasImage && !item.imageDataUrl ? `<button class="btn btn-secondary btn-sm" data-action="open-product-photo" data-kind="${item.kind}" data-id="${item.id}">Открыть фото</button>` : ""}</div>`;
 }
 
 function renderThumb(item) {
@@ -372,6 +376,7 @@ function resetPagination(key) {
 }
 
 function paginate(key, items = []) {
+  if(state.remotePages[key]) {const p=state.remotePages[key];return {items,page:p.page+1,size:p.size,total:p.total,totalPages:Math.max(1,Math.ceil(p.total/p.size))};}
   const config = paginationState(key);
   const size = Number(config.size || 10);
   const totalPages = Math.max(1, Math.ceil(items.length / size));
@@ -387,6 +392,8 @@ function paginate(key, items = []) {
 }
 
 function renderPagination(key, total, label = "записей") {
+  if(state.pageErrors[key]) return `<p role="alert">${escapeHtml(state.pageErrors[key])}</p>`;
+  total=state.remotePages[key]?.total ?? total;
   const config = paginationState(key);
   const size = Number(config.size || 10);
   const totalPages = Math.max(1, Math.ceil(total / size));
@@ -425,7 +432,7 @@ function paginationPageTokens(page, totalPages) {
 }
 
 function isAuthenticated() {
-  return Boolean(state.token && state.user);
+  return Boolean((authStorage.getToken() || authStorage.getRefreshToken()) && state.user);
 }
 
 function isAdmin() {
@@ -449,13 +456,13 @@ function userMessage(error, fallback = "Операция не выполнена
 }
 
 function isLimitedByStock(product, maxVolume = itemMaxVolume(product)) {
-  const stock = Number(product?.stock || 0);
+  const stock = product?.kind === "BOTTLE" ? Number(product?.stock || 0) : Math.floor(Math.round(Number(product?.stock || 0) * 100) / 60);
   const maxSaleVolume = Number(product?.maxSaleVolumeMl || 5000);
   return stock > 0 && stock <= maxSaleVolume && maxVolume === stock;
 }
 
 function showPerfumeFinishedToast(product) {
-  const available = Math.max(0, Number(product?.stock || 0));
+  const available = itemMaxVolume(product);
   showToast(`${product?.kind === "BOTTLE" ? "Флакончики закончились" : "Парфюм закончился"}`, `${product?.name || "Товар"}: доступный остаток ${product?.kind === "BOTTLE" ? pieces(available) : stockMl(available)} уже добавлен в чек.`);
 }
 
@@ -497,10 +504,11 @@ async function run(action, successMessage, options = {}) {
     if (successMessage) showToast(successMessage);
     return result;
   } catch (error) {
+    if (error.code === "STALE_SESSION") return null;
     const message = userMessage(error);
     if (!options.toastOnly) state.error = message;
     showToast(errorTitle(error), message);
-    if (error.status === 401) {
+    if (error.status === 401 && !authStorage.getToken() && !authStorage.getRefreshToken()) {
       logout(false);
     }
     return null;
@@ -510,157 +518,167 @@ async function run(action, successMessage, options = {}) {
   }
 }
 
-async function loadWorkspace(options = {}) {
-  if (!isAuthenticated()) {
-    state.bootstrapped = true;
-    render();
-    return;
-  }
-
-  state.loading = true;
-  render();
-
-  const manual = Boolean(options.manual || options.throwOnError);
-  const optionalErrors = [];
-
+const pageRequests = new Map();
+async function loadPage(key) {
+  const config = paginationState(key), session = authStorage.sessionKey();
+  const ticket = (pageRequests.get(key) || 0) + 1; pageRequests.set(key, ticket);
+  let resource = key, target = key, extra = {};
+  if (key === 'cash' || key === 'inventory') {
+    resource = key === 'cash' ? state.cashCatalogType : state.warehouseCatalogType;
+    target = resource;
+    extra = {q: key === 'cash' ? state.productQuery : state.inventoryQuery,
+      status: key === 'cash' ? 'ACTIVE' : ({all:'ALL',low:'LOW',archived:'ARCHIVED'}[state.inventoryFilter] || 'ALL')};
+  } else if (key === 'profileSales') {resource='sales';extra={mine:true,q:state.profileSalesQuery};}
+  else if (key === 'reportSales') {resource='sales';extra={...currentReportRange(),q:state.reportSalesQuery,status:state.reportSalesPayment};}
+  else if (key === 'reportExpenses') {resource='expenses';extra=currentReportRange();}
+  else if (key === 'sales') extra={q:state.salesQuery,status:state.salesPaymentFilter};
+  else if (key === 'requests') {resource='registrations';extra={status:state.registrationFilter};}
+  else if (key === 'auditLog') {resource='audit';extra=state.auditDateQuery?{from:state.auditDateQuery,to:state.auditDateQuery}:{};}
+  if (!['cash','inventory','sales','profileSales','reportSales','reportExpenses','requests','workers','expenses','auditLog'].includes(key)) return;
+  const targetKey=`target:${target}`, targetTicket=(pageRequests.get(targetKey)||0)+1;
+  pageRequests.set(targetKey,targetTicket);
+  const params = new URLSearchParams({page:config.page-1,size:config.size,...extra});
   try {
-    const currentUser = await apiClient.get("/auth/me");
-    if (currentUser) {
-      state.user = currentUser;
-      authStorage.save({
-        accessToken: state.token,
-        refreshToken: authStorage.getRefreshToken(),
-        userId: currentUser.id,
-        fullName: currentUser.fullName,
-        role: currentUser.role
-      });
+    const page = await apiClient.get(`/workspace/${resource}?${params}`);
+    if (resource === 'perfumes' || resource === 'bottles') {
+      await Promise.all(page.items.filter(item => item.hasImage).map(async item => {
+        item.imageDataUrl = await apiClient.get(`/workspace/${resource}/${item.id}/image`);
+      }));
     }
+    if(session!==authStorage.sessionKey() || pageRequests.get(key)!==ticket || pageRequests.get(targetKey)!==targetTicket) return;
+    if(page.total && !page.items.length && config.page>1) {config.page=1;return loadPage(key);}
+    state.pageErrors[key]="";
+    state.remotePages[key]={...page,range:extra};
+    if ((key==='cash' && state.page!=='cash') || (key==='inventory' && state.page!=='warehouse')) return;
+    state[target]=page.items.map(resource==='perfumes'?mapPerfume:resource==='bottles'?mapBottle:item=>item);
+  } catch(error) {
+    if(session===authStorage.sessionKey() && pageRequests.get(key)===ticket && pageRequests.get(targetKey)===targetTicket) {delete state.remotePages[key];state[target]=[];state.pageErrors[key]=userMessage(error);}
+    throw error;
+  }
+}
+async function loadVisiblePage() {
+  const key={cash:'cash',warehouse:'inventory',inventory:'inventory',profile:'profileSales',admin:'requests',requests:'requests',workers:'workers',expenses:'expenses',log:'auditLog'}[state.page];
+  if(key) await loadPage(key);
+}
+let searchTimer;
+function searchPage(key,id,start,end) {
+  clearTimeout(searchTimer);
+  searchTimer=setTimeout(()=>run(async()=>{await loadPage(key);renderPreservingInput(id,start,end);}),250);
+}
 
-    const perfumes = await apiClient.get("/perfumes");
-    state.perfumes = (perfumes || []).map(mapPerfume);
-
-    const bottles = await apiClient.get("/bottles").catch((error) => {
-      optionalErrors.push(error);
-      return [];
-    });
-    state.bottles = (bottles || []).map(mapBottle);
-
-    const salesSettings = await apiClient.get("/settings/sales").catch((error) => {
-      optionalErrors.push(error);
-      return state.settings;
-    });
-    state.settings = {
-      ...state.settings,
-      maxSaleDiscountPercent: Number(salesSettings?.maxSaleDiscountPercent ?? state.settings.maxSaleDiscountPercent ?? 0),
-    };
-    if (state.cartDiscountAmount > maxSaleDiscountAmount()) {
-      state.cartDiscountAmount = maxSaleDiscountAmount();
+async function loadWorkspace(options = {}) {
+  if (!isAuthenticated()) { state.bootstrapped = true; render(); return; }
+  const request = ++workspaceSequence, session = authStorage.sessionKey();
+  const current = () => request === workspaceSequence && session === authStorage.sessionKey();
+  state.loading = true; render();
+  const optionalErrors = [];
+  const optional = async (path, fallback) => {
+    try { return await apiClient.get(path); }
+    catch (error) { if (error.status === 401 || error.code === 'STALE_SESSION') throw error; optionalErrors.push(error); return fallback; }
+  };
+  try {
+    const currentUser = await apiClient.get('/auth/me');
+    const settings = await apiClient.get('/settings/sales');
+    if (!current()) return;
+    state.user = currentUser; authStorage.saveUser(currentUser);
+    setBusinessTimeZone(settings.businessTimeZone);
+    if (!state.bootstrapped) {
+      const today = formatDate(new Date());
+      state.reportDate = state.reportFrom = state.reportTo = state.topReportFrom = state.topReportTo = today;
     }
-
-    state.currentShift = await apiClient.get("/cash-shifts/current").catch((error) => {
-      optionalErrors.push(error);
-      return null;
-    });
-
-    state.sales = await apiClient.get("/sales").catch((error) => {
-      optionalErrors.push(error);
-      return [];
-    });
-
+    const shift = await optional('/cash-shifts/current', null);
+    if (!current()) return;
+    state.currentShift = shift;
+    await Promise.all([loadVisiblePage(), loadPage('sales'), loadPage('profileSales')]);
+    const summary = shift?.id ? await apiClient.get(`/workspace/sales?size=1&shiftId=${shift.id}`) : null;
+    if (!current()) return;
+    state.shiftTotal=Number(summary?.totals?.revenue || 0);
+    state.settings = { ...settings, maxSaleDiscountPercent: Number(settings.maxSaleDiscountPercent) };
+    state.cartDiscountAmount = Math.min(state.cartDiscountAmount, maxSaleDiscountAmount());
     if (isAdmin()) {
-      await loadAdminData(false).catch((error) => {
-        optionalErrors.push(error);
-      });
-    } else {
-      state.expenses = [];
-      state.requests = [];
-      state.registrationNotifications = [];
-      state.workers = [];
-      state.auditLog = [];
+      await loadAdminData(false).catch(error => { optionalErrors.push(error); });
+      if (!current()) return;
+      await loadReport(false);
     }
-
-    await loadReport(false).catch((error) => {
-      optionalErrors.push(error);
-    });
-
-    state.error = "";
-    if (manual && optionalErrors.length) {
-      showToast("Данные обновлены частично", userMessage(optionalErrors[0], "Некоторые данные сейчас недоступны"));
-    }
+    if (!current()) return;
+    state.error = optionalErrors.length ? userMessage(optionalErrors[0], 'Часть данных не загружена') : '';
+    if (options.manual && optionalErrors.length) showToast('Данные обновлены частично', state.error);
   } catch (error) {
-    state.error = userMessage(error, "Не удалось загрузить данные");
-    if (error.status === 401) {
-      logout(false);
-    }
-    if (options.throwOnError) {
-      throw error;
-    }
+    if (error.status === 401 && !authStorage.getToken() && !authStorage.getRefreshToken()) logout(false);
+    else if (current()) state.error = userMessage(error, 'Не удалось загрузить данные');
+    if (options.throwOnError && current()) throw error;
   } finally {
-    state.loading = false;
-    state.bootstrapped = true;
-    render();
+    if (current()) { state.loading = false; state.bootstrapped = true; render(); }
   }
 }
 
 async function loadAdminData(shouldRender = true) {
   if (!isAdmin()) return;
-  const registrationQuery = state.registrationFilter === "ALL" ? "" : `?status=${state.registrationFilter}`;
-  const allRequestsPromise = apiClient.get("/admin/registrations");
-  const filteredRequestsPromise = state.registrationFilter === "ALL"
-    ? allRequestsPromise
-    : apiClient.get(`/admin/registrations${registrationQuery}`);
-  const [requests, allRequests, workers, auditLog, expenses] = await Promise.all([
-    filteredRequestsPromise,
-    allRequestsPromise,
-    apiClient.get("/admin/workers"),
-    apiClient.get("/audit-log"),
-    apiClient.get("/expenses"),
-  ]);
-  state.requests = requests || [];
-  state.registrationNotifications = (allRequests || []).filter((request) => request.status === "PENDING");
-  state.workers = workers || [];
-  state.auditLog = auditLog || [];
-  state.expenses = expenses || [];
+  const session = authStorage.sessionKey(), request = ++adminSequence;
+  state.adminCatalogStats=null;
+  await Promise.all(['requests','workers','auditLog','expenses'].map(loadPage));
+  const pending=await apiClient.get('/workspace/registrations?status=PENDING&size=20');
+  if (session !== authStorage.sessionKey() || request !== adminSequence) return;
+  state.registrationNotifications=pending.items;
+  const [all,low]=await Promise.all([apiClient.get('/workspace/perfumes?size=1'),apiClient.get('/workspace/perfumes?size=1&status=LOW')]);
+  if(session===authStorage.sessionKey() && request===adminSequence) state.adminCatalogStats={all:all.total,low:low.total};
   if (shouldRender) render();
 }
 
-async function loadTopReport(shouldRender = true) {
+async function loadTopReport() {
   if (!isAdmin()) return;
   const range = currentTopRange();
-  state.topReport = await apiClient.get(`/reports/period?from=${range.from}&to=${range.to}`).catch(() => null);
-  if (shouldRender) render();
+  await topResource.load(range, `/reports/period?from=${range.from}&to=${range.to}`);
 }
 
 async function loadReport(shouldRender = true) {
   if (!isAdmin()) return;
+  const request = ++reportSequence, session = authStorage.sessionKey();
   const range = currentReportRange();
-  const topRange = currentTopRange();
-  const date = state.reportDate || range.from || formatDate(new Date());
-  const [report, currentShift, sales, periodReport, topReport] = await Promise.all([
-    apiClient.get(`/reports/daily?date=${date}`),
-    apiClient.get("/cash-shifts/current").catch(() => null),
-    apiClient.get("/sales").catch(() => []),
-    apiClient.get(`/reports/period?from=${range.from}&to=${range.to}`).catch(() => null),
-    apiClient.get(`/reports/period?from=${topRange.from}&to=${topRange.to}`).catch(() => null),
-  ]);
-  state.report = report;
-  state.currentShift = currentShift;
-  state.sales = sales || [];
-  state.periodReport = periodReport;
-  state.topReport = topReport;
-  state.shiftReport = currentShift?.id
-    ? await apiClient.get(`/reports/cash-shifts/${currentShift.id}`).catch(() => null)
-    : null;
-  if (shouldRender) render();
+  state.shiftReport = null;
+  state.shiftReportError = '';
+  const period = periodResource.load(range, `/reports/period?from=${range.from}&to=${range.to}`);
+  const top = loadTopReport();
+  try {
+    const shift = await apiClient.get('/cash-shifts/current');
+    const report = shift?.id ? await apiClient.get(`/reports/cash-shifts/${shift.id}`) : null;
+    if (request === reportSequence && session === authStorage.sessionKey()) {
+      state.currentShift = shift;
+      state.shiftReport = report;
+    }
+  } catch (error) {
+    if (request === reportSequence && session === authStorage.sessionKey()) state.shiftReportError = userMessage(error);
+  }
+  await Promise.all([period, top, loadPage('reportSales'), loadPage('reportExpenses')]);
+  if (shouldRender && session === authStorage.sessionKey()) render();
 }
 
+function resetSessionData() {
+  workspaceSequence++; reportSequence++; adminSequence++;
+  state.adminCatalogStats=null;state.pageErrors={};state.remotePages={}; state.profileSales=[];state.reportSales=[];state.reportExpenses=[];state.shiftTotal=0;
+  state.loading = false;
+  periodResource.reset(); topResource.reset();
+  for (const key of ['perfumes','bottles','sales','expenses','requests','workers','auditLog','registrationNotifications','cart']) state[key] = [];
+  state.report = state.periodReport = state.topReport = state.shiftReport = state.currentShift = null;
+}
+
+window.addEventListener('storage', (event) => {
+  if (event.key === 'bay_auth_session' || event.key === 'bay_auth_user' || event.key === null) {
+    const stored = authStorage.getUser();
+    if (stored?.id !== state.user?.id || event.key === 'bay_auth_session' || event.key === null) {
+      resetSessionData(); state.user = stored; render();
+      if (isAuthenticated()) loadWorkspace();
+    }
+  }
+});
+
 function logout(show = true) {
+  resetSessionData();
   const refreshToken = authStorage.getRefreshToken();
   if (refreshToken) {
     apiClient.post("/auth/logout", { refreshToken }).catch(() => {});
   }
   authStorage.clear();
-  state.token = null;
   state.user = null;
   state.cart = [];
   state.currentShift = null;
@@ -699,8 +717,8 @@ function renderAuthShell() {
     <main class="auth-shell">
       <section class="auth-card">
         <div class="brand auth-brand">
-          <div class="brand-mark">BP</div>
-          <div class="brand-copy"><strong>BAY Parfume</strong><span>operations</span></div>
+          <div class="brand-mark">BAY</div>
+          <div class="brand-copy"><strong>BAY Parfume</strong></div>
         </div>
         ${authMode() === "password" ? renderPasswordSetup() : renderLogin()}
       </section>
@@ -731,7 +749,7 @@ function renderPasswordSetup() {
     </div>
     <form id="password-setup-form" class="auth-form">
       <input type="hidden" name="token" value="${escapeHtml(token)}">
-      <label>Новый пароль<input class="input" name="password" type="password" minlength="8" required placeholder="Минимум 8 символов"></label>
+      <label>Новый пароль<input class="input" name="password" type="password" minlength="8" required placeholder="От 8 символов, до 72 байт UTF-8"></label>
       <label>Повторите пароль<input class="input" name="passwordRepeat" type="password" minlength="8" required placeholder="Повтор пароля"></label>
       <button class="btn btn-primary" type="submit" ${state.loading ? "disabled" : ""}>${icon("check", 15)} Сохранить пароль</button>
     </form>
@@ -759,7 +777,7 @@ function renderSidebar() {
 
   return `
     <aside class="sidebar ${state.sidebarOpen ? "open" : ""}">
-      <div class="brand"><div class="brand-mark">BP</div><div class="brand-copy"><strong>BAY Parfume</strong><span>operations</span></div></div>
+      <div class="brand"><div class="brand-mark">BAY</div><div class="brand-copy"><strong>BAY Parfume</strong></div></div>
       <nav class="nav-wrap">
         <div class="nav-label">Рабочее пространство</div>
         ${mainNav.map(navItem).join("")}
@@ -816,13 +834,12 @@ function renderForbidden(message = "Недостаточно прав") {
 
 function renderCash() {
   const catalogItems = state.cashCatalogType === "bottles" ? state.bottles : state.perfumes;
-  const query = state.productQuery.toLowerCase();
   const filtered = catalogItems.filter((item) =>
-    `${item.brand} ${item.name} ${item.sku}`.toLowerCase().includes(query) && item.status === "ACTIVE",
+    item.status === "ACTIVE",
   );
   const productPage = paginate("cash", filtered);
   const shiftOpen = Boolean(state.currentShift?.id && state.currentShift.status === "OPEN");
-  const shiftSalesAmount = state.shiftReport?.revenue ?? 0;
+  const shiftSalesAmount = state.shiftTotal;
   const catalogTitle = state.cashCatalogType === "bottles" ? "Флакончики" : "Парфюмы";
   const emptyTitle = state.cashCatalogType === "bottles" ? "Нет активных флакончиков" : "Нет активных парфюмов";
   const emptyText = state.cashCatalogType === "bottles"
@@ -860,7 +877,7 @@ function renderCatalogCard(item) {
 }
 
 function renderProductCard(p) {
-  const unavailable = Number(p.stock || 0) <= 0 || p.status !== "ACTIVE";
+  const unavailable = itemMaxVolume(p) < 1 || p.status !== "ACTIVE";
   return `
     <article class="product-card ${unavailable ? "product-card-unavailable" : ""}" data-action="product-detail" data-kind="PERFUME" data-id="${p.id}" aria-disabled="${unavailable}">
       ${renderProductVisual(p)}
@@ -880,6 +897,11 @@ function renderBottleCard(b) {
 }
 
 function renderCart(shiftOpen) {
+  const pending = pendingCheckout();
+  if (pending) return `<aside class="cart-panel"><h2>Незавершённая продажа</h2>
+    <p>Сумма: ${money(pending.payload.expectedTotal)}. Повторная проверка использует тот же чек.</p>
+    <p>До получения результата не проводите этот чек заново.</p>
+    <button class="btn btn-primary" data-action="checkout" ${checkout.busy ? "disabled" : ""}>${checkout.busy ? "Проверяем…" : "Проверить результат продажи"}</button></aside>`;
   const gross = cartGrossTotal();
   const discountAmountValue = cartDiscountAmount();
   const maxDiscountAmountValue = maxSaleDiscountAmount();
@@ -912,7 +934,7 @@ function renderCartItem(item) {
   return `
     <div class="cart-item cart-item-${item.kind === "BOTTLE" ? "bottle" : "perfume"}">
       <div class="cart-thumb" style="--thumb-bg:${item.bg}">${renderThumb(item)}</div>
-      <div class="cart-item-copy"><span class="cart-item-type">${itemType}</span><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.brand)} · ${money(item.price)} ${unitPriceTitle(item)}</span><div class="cart-line-total"><span>Сумма товара</span><strong data-line-total-key="${escapeHtml(key)}">${money(cartLineTotal(item))}</strong></div></div>
+      <div class="cart-item-copy"><div class="cart-item-heading"><span class="cart-item-type">${itemType}</span><button type="button" class="cart-remove-btn" data-action="remove-from-cart" data-key="${escapeHtml(key)}" aria-label="Удалить ${escapeHtml(item.name)} из чека">${icon("trash", 16)} Удалить</button></div><strong>${escapeHtml(item.name)}</strong><span>${escapeHtml(item.brand)} · ${money(item.price)} ${unitPriceTitle(item)}</span>${item.kind !== "BOTTLE" ? `<span class="mixture-recipe" data-mixture-key="${escapeHtml(key)}">${mixtureText(item.qty)}</span>` : ""}<div class="cart-line-total"><span>Сумма товара</span><strong data-line-total-key="${escapeHtml(key)}">${money(cartLineTotal(item))}</strong></div></div>
       <div class="qty-control"><button data-action="decrease-qty" data-key="${key}">−</button><input id="qty-${cartLineDomKey(item)}" class="qty-input" data-qty-input data-key="${key}" type="number" min="1" max="${itemMaxVolume(item)}" step="1" value="${item.qty}" aria-label="Количество"><span>${quantityUnit(item)}</span><button data-action="increase-qty" data-key="${key}">+</button></div>
     </div>`;
 }
@@ -938,6 +960,10 @@ function updateCartSummaryDom() {
     const item = state.cart.find((cartItem) => cartItemKey(cartItem) === element.dataset.lineTotalKey);
     if (item) element.textContent = money(cartLineTotal(item));
   });
+  document.querySelectorAll('[data-mixture-key]').forEach(element => {
+    const item = state.cart.find(cartItem => cartItemKey(cartItem) === element.dataset.mixtureKey);
+    if (item) element.textContent = mixtureText(item.qty);
+  });
   if (finalEl) finalEl.textContent = money(cartFinalTotal());
 }
 
@@ -959,19 +985,17 @@ function renderPreservingScroll() {
 function renderWarehouse() {
   const isBottleStock = state.warehouseCatalogType === "bottles";
   const items = isBottleStock ? state.bottles : state.perfumes;
-  const query = state.inventoryQuery.toLowerCase();
   const filtered = items.filter((item) => {
-    const matchQuery = `${item.brand} ${item.name} ${item.sku}`.toLowerCase().includes(query);
     const matchFilter = state.inventoryFilter === "all"
       || (state.inventoryFilter === "low" && item.status === "ACTIVE" && item.stock <= item.minStock)
       || (state.inventoryFilter === "archived" && item.status === "ARCHIVED");
-    return matchQuery && matchFilter;
+    return matchFilter;
   });
   const lowCount = items.filter((item) => item.status === "ACTIVE" && item.stock <= item.minStock).length;
   const archiveCount = items.filter((item) => item.status === "ARCHIVED").length;
   const inventoryPage = paginate("inventory", filtered);
   const title = isBottleStock ? "Склад флакончиков" : "Склад парфюмов";
-  const subtitle = isBottleStock ? "Флакончики учитываются в штуках и продаются вместе с парфюмом." : "Складской остаток ведётся в мл.";
+  const subtitle = isBottleStock ? "Флакончики учитываются в штуках и продаются вместе с парфюмом." : "Остаток — масло в мл. Продажа: 60% масла и 40% парфюмерной воды.";
   const addAction = isBottleStock ? "add-bottle" : "add-product";
   const addText = isBottleStock ? "Добавить флакончик" : "Добавить парфюм";
   const noun = isBottleStock ? "флакончиков" : "парфюмов";
@@ -984,9 +1008,9 @@ function renderWarehouse() {
     </div>
     <div class="inventory-controls">
       <div class="search-field">${renderSearchInput("inventory-search", state.inventoryQuery, isBottleStock ? "Поиск по флакончикам…" : "Поиск по складу…")}</div>
-      <button class="filter-chip ${state.inventoryFilter === "all" ? "active" : ""}" data-inventory-filter="all">${icon("grid", 14)} Все <b>${items.length}</b></button>
-      <button class="filter-chip ${state.inventoryFilter === "low" ? "active warning" : "warning"}" data-inventory-filter="low">${icon("alert", 14)} Низкий остаток <b>${lowCount}</b></button>
-      <button class="filter-chip ${state.inventoryFilter === "archived" ? "active muted" : "muted"}" data-inventory-filter="archived">${icon("lock", 14)} Архив <b>${archiveCount}</b></button>
+      <button class="filter-chip ${state.inventoryFilter === "all" ? "active" : ""}" data-inventory-filter="all">${icon("grid", 14)} Все</button>
+      <button class="filter-chip ${state.inventoryFilter === "low" ? "active warning" : "warning"}" data-inventory-filter="low">${icon("alert", 14)} Низкий остаток</button>
+      <button class="filter-chip ${state.inventoryFilter === "archived" ? "active muted" : "muted"}" data-inventory-filter="archived">${icon("lock", 14)} Архив</button>
       <div class="view-toggle"><button class="${state.inventoryView === "grid" ? "active" : ""}" data-view="grid">${icon("grid", 15)}</button><button class="${state.inventoryView === "list" ? "active" : ""}" data-view="list">${icon("list", 15)}</button></div>
     </div>
     ${state.inventoryView === "list" ? renderInventoryTable(inventoryPage.items) : `<div class="inventory-grid">${inventoryPage.items.map(renderInventoryCard).join("") || renderEmptySearch("Ничего не найдено", `Измените фильтр или добавьте ${isBottleStock ? "флакончик" : "парфюм"}.`)}</div>`}${renderPagination("inventory", filtered.length, noun)}`;
@@ -1026,22 +1050,16 @@ function renderAdmin() {
   return `
     <div class="page-head"><div><h1 class="page-title">Админ-панель</h1><p class="page-subtitle">Подтверждение Telegram-регистраций и быстрые действия ADMIN.</p></div><div class="page-actions"><button class="btn btn-secondary" data-action="refresh-admin">${icon("refreshCw", 15)} Обновить</button><button class="btn btn-primary" data-action="add-product">${icon("plus", 15)} Новый парфюм</button></div></div>
     <div class="dashboard-grid">
-      ${metricCard("Заявки", state.requests.length, state.registrationFilter === "ALL" ? "все статусы" : state.registrationFilter, "telegram")}
-      ${metricCard("Парфюмов на складе", state.perfumes.length, "карточек", "warehouse")}
-      ${metricCard("Низкий остаток", state.perfumes.filter((p) => p.status === "ACTIVE" && p.stock <= p.minStock).length, "нужна проверка", "alert")}
-      ${metricCard("Сотрудников", state.workers.length, "ADMIN/TRADER", "users")}
+      ${metricCard("Заявки", state.remotePages.requests?.total ?? "—", state.registrationFilter === "ALL" ? "все статусы" : state.registrationFilter, "telegram")}
+      ${metricCard("Парфюмов на складе", state.adminCatalogStats?.all ?? "—", "карточек", "warehouse")}
+      ${metricCard("Низкий остаток", state.adminCatalogStats?.low ?? "—", "нужна проверка", "alert")}
+      ${metricCard("Сотрудников", state.remotePages.workers?.total ?? "—", "ADMIN/TRADER", "users")}
     </div>
     <section class="panel registration-panel">
       <div class="panel-head"><h2>Заявки на регистрацию</h2><p>Здесь ADMIN подтверждает или отклоняет заявки пользователей.</p></div>
       <div class="filter-pills">${filters.map(([value, label]) => `<button class="filter-pill ${state.registrationFilter === value ? "active" : ""}" data-registration-filter="${value}">${label}</button>`).join("")}</div>
       <div class="request-list">${paginate("requests", state.requests).items.map(renderRequest).join("") || renderEmptySearch("Нет заявок", "Для выбранного статуса заявок нет.")}</div>${renderPagination("requests", state.requests.length, "заявок")}
     </section>`;
-}
-
-function metricCard(title, value, caption, ico, options = {}) {
-  const attrs = options.action ? ` data-action="${options.action}"${options.detail ? ` data-detail="${options.detail}"` : ""}` : "";
-  const interactive = options.action ? " metric-card-clickable" : "";
-  return `<article class="metric-card${interactive}"${attrs}><span class="metric-icon">${icon(ico, 18)}</span><div><strong>${value}</strong><span>${title}</span><small>${caption}</small></div></article>`;
 }
 
 function renderRequest(r) {
@@ -1084,11 +1102,11 @@ function renderReports() {
 }
 
 function renderReportAnalysis(range = currentReportRange()) {
-  const report = state.periodReport;
-  const salesCount = report?.salesCount ?? state.report?.salesCount ?? 0;
-  const revenue = report?.revenue ?? state.report?.revenue ?? 0;
-  const expenses = report?.expenses ?? state.report?.expenses ?? 0;
-  const profit = report?.profit ?? state.report?.profit ?? 0;
+  const report = reportForRange(periodResource, range);
+  const salesCount = report?.salesCount ?? 0;
+  const revenue = report?.revenue ?? 0;
+  const expenses = report?.expenses ?? 0;
+  const profit = report?.profit ?? 0;
   return `
     <section class="panel report-range-panel">
       <div class="panel-head"><div><h2>Анализ периода</h2><p>${escapeHtml(reportRangeLabel(range))}</p></div></div>
@@ -1097,19 +1115,19 @@ function renderReportAnalysis(range = currentReportRange()) {
         <label>Дата конца<input class="input" id="report-to" type="date" value="${escapeHtml(range.to)}"></label>
       </div>
     </section>
-    <div class="dashboard-grid">
+    ${!report ? `<p role="status">${escapeHtml(periodResource.state.loading ? "Загрузка отчёта…" : periodResource.state.error || "Отчёт не загружен")}</p>` : `<div class="dashboard-grid">
       ${metricCard("Продаж", salesCount, "открыть список", "receipt", { action: "report-detail", detail: "sales" })}
       ${metricCard("Выручка", money(revenue), "за выбранный период", "cash")}
       ${metricCard("Расходы", money(expenses), "открыть список", "expense", { action: "report-detail", detail: "expenses" })}
       ${metricCard("Прибыль", money(profit), "после себестоимости и расходов", "arrowUp")}
     </div>
     ${renderReportDetailPanel()}
-    ${renderPeriodAnalytics(report, range)}`;
+    ${renderPeriodAnalytics(report, range)}`} `;
 }
 
 function renderTopPerfumesPanel() {
   const range = currentTopRange();
-  const report = state.topReport || state.periodReport;
+  const report = reportForRange(topResource, range);
   const topItems = report?.topPerfumes || [];
   const page = paginate("topPerfumes", topItems);
   const startIndex = (page.page - 1) * page.size;
@@ -1126,7 +1144,7 @@ function renderTopPerfumesPanel() {
       <label>Дата начала<input class="input" id="top-from" type="date" value="${escapeHtml(range.from)}"></label>
       <label>Дата конца<input class="input" id="top-to" type="date" value="${escapeHtml(range.to)}"></label>
     </div>
-    <div class="table-scroll"><table><thead><tr><th>№</th><th>Парфюм</th><th>Продано</th><th>Выручка</th></tr></thead><tbody>${rows || `<tr><td colspan="4">За выбранный период продаж нет</td></tr>`}</tbody></table></div>${renderPagination("topPerfumes", topItems.length, "позиций")}
+    ${!report ? `<p role="status">${escapeHtml(topResource.state.loading ? "Загрузка отчёта…" : topResource.state.error || "Отчёт не загружен")}</p>` : `<div class="table-scroll"><table><thead><tr><th>№</th><th>Парфюм</th><th>Продано</th><th>Выручка</th></tr></thead><tbody>${rows || `<tr><td colspan="4">За выбранный период продаж нет</td></tr>`}</tbody></table></div>${renderPagination("topPerfumes", topItems.length, "позиций")}`}
   </section>`;
 }
 
@@ -1141,35 +1159,28 @@ function renderShiftReportPanel() {
   const shiftClosed = state.currentShift?.status === "CLOSED";
   const shiftTitle = shiftClosed ? "Итог закрытой смены" : "Отчёт текущей смены";
   const actualCashHint = shiftClosed ? "введено при закрытии" : "появится после закрытия";
-  const differenceHint = shiftClosed ? "факт - должно быть" : "появится после закрытия";
+  const differenceHint = shiftClosed ? "ожидается − факт" : "появится после закрытия";
+  if (!shiftReport && state.shiftReportError) return `<p role="alert">${escapeHtml(state.shiftReportError)}</p>`;
   if (!shiftReport) {
     return `<section class="panel"><div class="empty-state"><strong>Нет данных по смене</strong><p>Откройте или закройте кассовую смену, чтобы увидеть отчёт.</p></div></section>`;
   }
-  const nonCashSales = Math.max(0, Number(shiftReport.revenue || 0) - Number(shiftReport.cashSales || 0));
-  return `<section class="panel"><div class="panel-head shift-report-head"><h2>${shiftTitle} №${shiftNumber}</h2><p class="seller-badge">Продавец: <strong>${escapeHtml(shiftSeller)}</strong></p></div><div class="dashboard-grid compact-grid">${metricCard("Продажи смены", money(shiftReport.revenue), `${shiftReport.salesCount || 0} операций`, "receipt")}${metricCard("Парфюм", stockMl(shiftReport.soldItems), "продано в мл", "warehouse")}${metricCard("Флакончики", pieces(shiftReport.soldBottles || 0), "продано шт", "package")}${metricCard("Наличные оплаты", money(shiftReport.cashSales), "деньги в кассе", "banknote")}${metricCard("Безналичные оплаты", money(nonCashSales), "карта, перевод, смешанная", "card")}${metricCard("Начальная сумма кассы", money(shiftReport.openingCash), "при открытии смены", "cash")}${metricCard("Фактически в кассе", moneyOrDash(shiftReport.closingCash), actualCashHint, "lock")}${metricCard("Разница", moneyOrDash(shiftReport.difference), differenceHint, "alert")}</div></section>`;
+  return `<section class="panel"><div class="panel-head shift-report-head"><h2>${shiftTitle} №${shiftNumber}</h2><p class="seller-badge">Продавец: <strong>${escapeHtml(shiftSeller)}</strong></p></div><div class="dashboard-grid compact-grid">${metricCard("Продажи смены", money(shiftReport.revenue), `${shiftReport.salesCount || 0} операций`, "receipt")}${metricCard("Парфюм", stockMl(shiftReport.soldItems), "продано в мл", "warehouse")}${metricCard("Флакончики", pieces(shiftReport.soldBottles || 0), "продано шт", "package")}${metricCard("Расходы из кассы", money(shiftReport.expenses), "за смену", "expense")}${metricCard("Ожидаемый общий остаток", money(shiftReport.expectedCash), "все способы оплаты", "cash")}${metricCard("Начальная сумма кассы", money(shiftReport.openingCash), "при открытии смены", "cash")}${metricCard("Фактически в кассе", moneyOrDash(shiftReport.closingCash), actualCashHint, "lock")}${metricCard("Разница", moneyOrDash(shiftReport.difference), differenceHint, "alert")}</div></section>`;
 }
 
 function renderReportDetailPanel() {
   if (!state.reportDetail) return "";
   const range = currentReportRange();
   if (state.reportDetail === "expenses") {
-    const expenses = state.expenses.filter((expense) => isWithinDateRange(expense.createdAt, range));
+    const loaded=state.remotePages.reportExpenses?.range;
+    const expenses = loaded?.from===range.from && loaded?.to===range.to ? state.reportExpenses : [];
     const page = paginate("reportExpenses", expenses);
     const rows = page.items.map((expense) => `<tr><td>${escapeHtml(expense.title || "Расход")}</td><td>${escapeHtml(expense.category || "—")}</td><td>${money(expense.amount)}</td><td>${escapeHtml(expense.comment || "—")}</td><td>${formatDateTime(expense.createdAt)}</td></tr>`).join("");
     return `<section class="panel report-detail-panel"><div class="panel-head"><h2>Расходы за период</h2><p>${escapeHtml(reportRangeLabel(range))}</p></div><div class="table-scroll"><table><thead><tr><th>Название</th><th>Категория</th><th>Сумма</th><th>Комментарий</th><th>Время</th></tr></thead><tbody>${rows || `<tr><td colspan="5">Расходов за выбранный период нет</td></tr>`}</tbody></table></div>${renderPagination("reportExpenses", expenses.length, "расходов")}</section>`;
   }
   const query = state.reportSalesQuery.trim().toLowerCase();
   const payment = state.reportSalesPayment || "ALL";
-  const sales = state.sales
-    .filter((sale) => isWithinDateRange(sale.createdAt, range))
-    .filter((sale) => payment === "ALL" || sale.paymentMethod === payment)
-    .filter((sale) => {
-      if (!query) return true;
-      const haystack = [sale.shiftDailyNumber, sale.shiftId, sale.traderFullName, sale.paymentMethod, paymentMethodTitle(sale.paymentMethod), sale.totalAmount, saleVolumeMl(sale)]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(query);
-    });
+  const loaded=state.remotePages.reportSales?.range;
+  const sales = loaded?.from===range.from && loaded?.to===range.to ? state.reportSales : [];
   const page = paginate("reportSales", sales);
   const rows = page.items.map((sale) => {
     const shift = sale.shiftDailyNumber ? `№${sale.shiftDailyNumber}` : `#${sale.shiftId}`;
@@ -1247,22 +1258,10 @@ function renderSalesFilters(scope = "recent") {
   const selectId = scope === "report" ? "report-sales-payment" : "sales-payment";
   const query = scope === "report" ? state.reportSalesQuery : state.salesQuery;
   const payment = scope === "report" ? state.reportSalesPayment : state.salesPaymentFilter;
-  return `<div class="table-filters"><label class="searchbar table-search">${renderSearchInput(inputId, query, "Поиск по смене, продавцу, оплате или сумме...")}</label><label class="table-filter-select"><span>Оплата</span><select class="input" id="${selectId}"><option value="ALL" ${payment === "ALL" ? "selected" : ""}>Все способы</option><option value="CASH" ${payment === "CASH" ? "selected" : ""}>Наличные</option><option value="CARD" ${payment === "CARD" ? "selected" : ""}>Карта</option><option value="TRANSFER" ${payment === "TRANSFER" ? "selected" : ""}>Перевод</option><option value="MIXED" ${payment === "MIXED" ? "selected" : ""}>Смешанная оплата</option></select></label></div>`;
+  return `<div class="table-filters"><label class="searchbar table-search">${renderSearchInput(inputId, query, "Поиск по номеру продажи или продавцу...")}</label><label class="table-filter-select"><span>Оплата</span><select class="input" id="${selectId}"><option value="ALL" ${payment === "ALL" ? "selected" : ""}>Все способы</option><option value="CASH" ${payment === "CASH" ? "selected" : ""}>Наличные</option><option value="CARD" ${payment === "CARD" ? "selected" : ""}>Карта</option><option value="TRANSFER" ${payment === "TRANSFER" ? "selected" : ""}>Перевод</option><option value="MIXED" ${payment === "MIXED" ? "selected" : ""}>Смешанная оплата</option></select></label></div>`;
 }
 
-function filteredSalesList() {
-  const query = state.salesQuery.trim().toLowerCase();
-  const payment = state.salesPaymentFilter || "ALL";
-  return state.sales
-    .filter((sale) => payment === "ALL" || sale.paymentMethod === payment)
-    .filter((sale) => {
-      if (!query) return true;
-      const haystack = [sale.shiftDailyNumber, sale.shiftId, sale.traderFullName, sale.paymentMethod, paymentMethodTitle(sale.paymentMethod), sale.totalAmount, saleVolumeMl(sale), formatDateTime(sale.createdAt)]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(query);
-    });
-}
+function filteredSalesList() { return state.sales; }
 
 function renderSalesTable() {
   const filtered = filteredSalesList();
@@ -1284,7 +1283,7 @@ function renderWorkers() {
 
 function renderWorker(worker) {
   const active = worker.status === "ACTIVE";
-  return `<article class="worker-card"><div class="worker-top"><div class="worker-avatar">${initials(worker.fullName)}</div><div class="worker-copy"><strong>${escapeHtml(worker.fullName)}</strong><span>${worker.role} · ${escapeHtml(worker.email)}</span></div><span class="status ${active ? "" : "neutral"}">${statusTitle(worker.status)}</span></div><div class="worker-stats"><div class="worker-stat"><span>Телефон</span><strong>${escapeHtml(worker.phone || "—")}</strong></div><div class="worker-stat"><span>Роль</span><strong>${worker.role}</strong></div></div><div style="display:flex;gap:7px;margin-top:13px;flex-wrap:wrap"><button class="btn btn-secondary btn-sm" data-action="change-worker-role" data-id="${worker.id}">${icon("users", 12)} Сменить роль</button><button class="btn ${active ? "btn-danger" : "btn-primary"} btn-sm" data-action="toggle-worker" data-id="${worker.id}" data-status="${active ? "DISABLED" : "ACTIVE"}">${icon(active ? "lock" : "unlock", 12)} ${active ? "Отключить" : "Включить"}</button></div></article>`;
+  return `<article class="worker-card"><div class="worker-top"><div class="worker-avatar">${initials(worker.fullName)}</div><div class="worker-copy"><strong>${escapeHtml(worker.fullName)}</strong><span>${worker.role} · ${escapeHtml(worker.email)}</span></div><span class="status ${active ? "" : "neutral"}">${statusTitle(worker.status)}</span></div><div class="worker-stats"><div class="worker-stat"><span>Телефон</span><strong>${escapeHtml(worker.phone || "—")}</strong></div><div class="worker-stat"><span>Роль</span><strong>${worker.role}</strong></div></div><div style="display:flex;gap:7px;margin-top:13px;flex-wrap:wrap">${worker.status === "PENDING_PASSWORD" ? `<button class="btn btn-secondary btn-sm" data-action="reissue-password" data-id="${worker.id}">Повторить ссылку</button>` : ""}<button class="btn btn-secondary btn-sm" data-action="change-worker-role" data-id="${worker.id}">${icon("users", 12)} Сменить роль</button><button class="btn ${active ? "btn-danger" : "btn-primary"} btn-sm" data-action="toggle-worker" data-id="${worker.id}" data-status="${active ? "DISABLED" : "ACTIVE"}">${icon(active ? "lock" : "unlock", 12)} ${active ? "Отключить" : "Включить"}</button></div></article>`;
 }
 
 function renderExpenses() {
@@ -1317,33 +1316,21 @@ function renderSettings() {
     <div class="page-head"><div><h1 class="page-title">Настройки</h1><p class="page-subtitle">Настройки продаж и системных ограничений.</p></div></div>
     <section class="panel">
       <form id="sales-settings-form" class="settings-form">
-        <div class="panel-head"><h2>Скидки продаж</h2><p>ADMIN задаёт максимальный процент скидки, который можно использовать в кассе.</p></div>
+        <div class="panel-head"><h2>Скидки продаж</h2></div>
         <label>Максимальная скидка, %<input class="input" name="maxSaleDiscountPercent" type="number" min="0" max="100" step="0.01" value="${maxSaleDiscountPercent()}" required></label>
         <div class="modal-foot settings-actions"><button class="btn btn-primary" type="submit">${icon("check", 14)} Сохранить настройки</button></div>
       </form>
     </section>
-    <section class="panel"><div class="setting-row"><div class="setting-copy"><strong>Telegram Bot</strong><span>Уведомления отправляются через Telegram при важных событиях.</span></div><span class="status">Активен</span></div><div class="setting-row"><div class="setting-copy"><strong>Авторизация</strong><span>Доступ к системе защищён ролями ADMIN и TRADER.</span></div><span class="status">Активна</span></div></section>`;
+    `;
 }
 
 function renderProfile() {
-  const myId = Number(state.user?.id || 0);
-  const myName = String(state.user?.fullName || "").trim().toLowerCase();
-  const ownSales = state.sales.filter((sale) => {
-    if (myId && Number(sale.traderId || 0) === myId) return true;
-    return myName && String(sale.traderFullName || "").trim().toLowerCase() === myName;
-  });
-  const total = ownSales.reduce((sum, sale) => sum + Number(sale.totalAmount || 0), 0);
-  const volume = ownSales.reduce((sum, sale) => sum + saleVolumeMl(sale), 0);
-  const bottles = ownSales.reduce((sum, sale) => sum + saleBottleCount(sale), 0);
+  const ownSales = salesForUser(state.profileSales, state.user?.id);
+  const total = Number(state.remotePages.profileSales?.totals?.revenue || 0);
+  const volume = Number(state.remotePages.profileSales?.totals?.soldItems || 0);
+  const bottles = Number(state.remotePages.profileSales?.totals?.soldBottles || 0);
   const query = state.profileSalesQuery.trim().toLowerCase();
-  const filteredOwnSales = ownSales.filter((sale) => {
-    if (!query) return true;
-    const itemDetails = (sale.items || []).flatMap((item) => [item.name, item.brand, item.sku]).join(" ");
-    return [sale.shiftDailyNumber, sale.shiftId, paymentMethodTitle(sale.paymentMethod), sale.totalAmount, formatDateTime(sale.createdAt), itemDetails]
-      .join(" ")
-      .toLowerCase()
-      .includes(query);
-  });
+  const filteredOwnSales = ownSales;
   const page = paginate("profileSales", filteredOwnSales);
   const rows = page.items.map((sale) => {
     const shift = sale.shiftDailyNumber ? `№${sale.shiftDailyNumber}` : `#${sale.shiftId}`;
@@ -1351,7 +1338,7 @@ function renderProfile() {
   }).join("");
   return `<div class="page-head"><div><h1 class="page-title">Личный кабинет</h1><p class="page-subtitle">Данные текущей сессии и ваши продажи.</p></div></div>
     <section class="panel profile-panel"><div class="profile-hero"><div class="avatar xl">${initials(state.user?.fullName)}</div><div><h2>${escapeHtml(state.user?.fullName || "Пользователь")}</h2><p>${roleTitle(state.user?.role)}</p></div></div><button class="btn btn-danger" data-action="logout">${icon("logout", 14)} Выйти из системы</button></section>
-    <section class="panel"><div class="panel-head"><div><h2>Мои продажи</h2><p>Показаны только продажи текущего пользователя.</p></div></div><div class="dashboard-grid compact-grid">${metricCard("Моих продаж", ownSales.length, "операций", "receipt")}${metricCard("Сумма", money(total), "личная выручка", "cash")}${metricCard("Парфюм", stockMl(volume), "продано в мл", "warehouse")}${metricCard("Флакончики", pieces(bottles), "продано шт", "package")}</div><div class="table-filters profile-sales-filters"><label class="searchbar table-search">${renderSearchInput("profile-sales-search", state.profileSalesQuery, "Поиск по дате, смене, оплате, сумме или товару...")}</label></div><div class="table-scroll"><table><thead><tr><th>Дата</th><th>Смена</th><th>Оплата</th><th>Сумма</th><th>Товары</th></tr></thead><tbody>${rows || `<tr><td colspan="5">${query ? "Продажи по запросу не найдены" : "У вас пока нет продаж"}</td></tr>`}</tbody></table></div>${renderPagination("profileSales", filteredOwnSales.length, "продаж")}</section>`;
+    <section class="panel"><div class="panel-head"><div><h2>Мои продажи</h2><p>Показаны только продажи текущего пользователя.</p></div></div><div class="dashboard-grid compact-grid">${metricCard("Моих продаж", state.remotePages.profileSales?.totals?.salesCount || 0, "операций", "receipt")}${metricCard("Сумма", money(total), "личная выручка", "cash")}${metricCard("Парфюм", stockMl(volume), "продано в мл", "warehouse")}${metricCard("Флакончики", pieces(bottles), "продано шт", "package")}</div><div class="table-filters profile-sales-filters"><label class="searchbar table-search">${renderSearchInput("profile-sales-search", state.profileSalesQuery, "Поиск по номеру продажи...")}</label></div><div class="table-scroll"><table><thead><tr><th>Дата</th><th>Смена</th><th>Оплата</th><th>Сумма</th><th>Товары</th></tr></thead><tbody>${rows || `<tr><td colspan="5">${query ? "Продажи по запросу не найдены" : "У вас пока нет продаж"}</td></tr>`}</tbody></table></div>${renderPagination("profileSales", filteredOwnSales.length, "продаж")}</section>`;
 }
 
 function renderNotifications() {
@@ -1399,7 +1386,6 @@ function buildPerfumeRequestBody(product, imageDataUrl = product?.imageDataUrl |
     sku: product.sku,
     purchasePrice: Number(product.cost || 1),
     salePrice: Number(product.price || 1),
-    stockQuantity: Number(product.stock || 0),
     minStockQuantity: Number(product.minStock || 0),
     maxSaleVolumeMl: Number(product.maxSaleVolumeMl || 5000),
     imageDataUrl,
@@ -1413,7 +1399,6 @@ function buildBottleRequestBody(bottle, imageDataUrl = bottle?.imageDataUrl || n
     sku: bottle.sku,
     purchasePrice: Number(bottle.cost || 1),
     salePrice: Number(bottle.price || 1),
-    stockQuantity: Number(bottle.stock || 0),
     minStockQuantity: Number(bottle.minStock || 0),
     imageDataUrl,
   };
@@ -1424,12 +1409,15 @@ function findCatalogItem(kind, id) {
   return catalog.find((item) => item.id === Number(id));
 }
 
-function showProductPhoto(kind, id) {
+async function showProductPhoto(kind, id) {
   const item = findCatalogItem(kind, id);
-  if (!item?.imageDataUrl) return;
+  if (!item) return;
+  const session=authStorage.sessionKey();
+  const imageDataUrl=await apiClient.get(`/workspace/${kind === "BOTTLE" ? "bottles" : "perfumes"}/${id}/image`);
+  if(!imageDataUrl || session!==authStorage.sessionKey()) return;
   showModal(`
     <div class="modal-head"><div><h2>Фото товара</h2><p>${escapeHtml(item.name)} · ${escapeHtml(item.sku)}</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
-    <div class="modal-body image-preview"><img src="${escapeHtml(item.imageDataUrl)}" alt="${escapeHtml(item.name)}"></div>
+    <div class="modal-body image-preview"><img src="${escapeHtml(imageDataUrl)}" alt="${escapeHtml(item.name)}"></div>
   `, "lg image-modal");
 }
 
@@ -1445,9 +1433,9 @@ function chooseAndUploadPhoto(kind, id) {
     run(async () => {
       const imageDataUrl = await readImageFile(file);
       if (kind === "BOTTLE") {
-        await apiClient.patch(`/bottles/${id}`, buildBottleRequestBody(item, imageDataUrl));
+        await apiClient.patch(`/bottles/${id}/image`, { imageDataUrl });
       } else {
-        await apiClient.patch(`/perfumes/${id}`, buildPerfumeRequestBody(item, imageDataUrl));
+        await apiClient.patch(`/perfumes/${id}/image`, { imageDataUrl });
       }
       await loadWorkspace();
       showToast(item.imageDataUrl ? "Фото заменено" : "Фото добавлено", `${item.name}: карточка обновлена`);
@@ -1498,22 +1486,45 @@ function showMixedPaymentModal() {
 }
 
 async function submitSale(paymentAllocation = {}) {
-  if (!validateCheckoutCart()) return;
-  const idempotencyKey = createIdempotencyKey();
-  const response = await apiClient.post("/sales", {
+  if (checkout.busy) return;
+  const owner = state.user?.id;
+  let completedSaleId;
+  const existing = pendingCheckout();
+  if (!existing && !validateCheckoutCart()) return;
+  const payload = existing?.payload || {
     shiftId: state.currentShift.id,
     paymentMethod: state.payment,
     discountAmount: cartDiscountAmount(),
+    expectedTotal: Math.round(cartFinalTotal() * 100) / 100,
     ...paymentAllocation,
     items: state.cart.map((item) => item.kind === "BOTTLE"
       ? { itemType: "BOTTLE", bottleId: item.id, quantity: item.qty }
       : { itemType: "PERFUME", perfumeId: item.id, quantity: item.qty })
-  }, { headers: { "Idempotency-Key": idempotencyKey } });
-  state.cart = [];
-  state.cartDiscountAmount = 0;
-  closeModal();
-  await loadWorkspace();
-  showToast("Продажа проведена", `${money(response.totalAmount)} · остаток обновлён`);
+  };
+  try {
+    const result = checkout.submit(owner, payload);
+    closeModal();
+    render();
+    const response = await result;
+    if (!response || state.user?.id !== owner) return;
+    state.cart = [];
+    state.cartDiscountAmount = 0;
+    showToast("Продажа проведена", `${money(response.totalAmount)} · остаток обновлён`);
+    await loadWorkspace();
+    completedSaleId = response.id;
+  } catch (error) {
+    if (error.code === "SALE_PRICE_CHANGED" && state.user?.id === owner) {
+      await loadWorkspace();
+      state.cart = state.cart.map(item => {
+        const latest = findCatalogItem(item.kind, item.id);
+        return latest ? { ...item, ...latest, qty: item.qty } : item;
+      });
+    }
+    throw error;
+  } finally {
+    render();
+  }
+  if (completedSaleId && state.user?.id === owner) await showSaleDetail(completedSaleId);
 }
 
 async function showSaleDetail(id) {
@@ -1526,7 +1537,7 @@ async function showSaleDetail(id) {
     const sale = await apiClient.get(`/sales/${id}`);
     const rows = (sale.items || []).map((item) => `
       <tr>
-        <td><span class="cart-item-type ${item.itemType === "BOTTLE" ? "bottle" : ""}">${item.itemType === "BOTTLE" ? "Флакончик" : "Парфюм"}</span><strong>${escapeHtml(item.name || "Товар")}</strong><br><span>${escapeHtml(item.brand || "—")} · ${escapeHtml(item.sku || "SKU не найден")}</span></td>
+        <td><span class="cart-item-type ${item.itemType === "BOTTLE" ? "bottle" : ""}">${item.itemType === "BOTTLE" ? "Флакончик" : "Парфюм"}</span><strong>${escapeHtml(item.name || "Товар")}</strong><br><span>${escapeHtml(item.brand || "—")} · ${escapeHtml(item.sku || "SKU не найден")}</span>${item.itemType !== "BOTTLE" && item.oilMl != null ? `<br><span class="mixture-recipe">${mixtureText(item.quantity, item.oilMl, item.waterMl)}</span>` : ""}</td>
         <td>${new Intl.NumberFormat("ru-RU").format(Number(item.quantity || 0))} ${item.unitLabel || "мл"}</td>
         <td>${money(item.unitPrice)} / ${item.unitLabel || "мл"}</td>
         <td>${money(item.lineTotal)}</td>
@@ -1559,7 +1570,7 @@ function showProductDetail(id) {
   const showCartButton = state.page === "cash";
   showModal(`
     <div class="modal-head"><div><h2>Карточка парфюма</h2><p>${escapeHtml(p.sku)}</p></div><button class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
-    <div class="modal-body product-detail">${renderProductVisual(p, { visualClass: "detail-visual" })}<div class="detail-info"><span class="product-brand">${escapeHtml(p.brand)}</span><h3>${escapeHtml(p.name)}</h3><p>${escapeHtml(p.notes)}</p><div class="inventory-specs"><span>Цена за 1 мл</span><strong>${money(p.price)}</strong><span>Закупочная цена за 1 мл</span><strong>${money(p.cost)}</strong><span>Остаток</span><strong>${stockMl(p.stock)}</strong><span>Мин. остаток</span><strong>${stockMl(p.minStock)}</strong><span>Макс. продажа за раз</span><strong>${stockMl(p.maxSaleVolumeMl)}</strong><span>Статус</span><strong><span class="status inventory-status ${p.status === "ACTIVE" ? "active" : "archived"}">${statusTitle(p.status)}</span></strong></div></div></div>
+    <div class="modal-body product-detail">${renderProductVisual(p, { visualClass: "detail-visual" })}<div class="detail-info"><span class="product-brand">${escapeHtml(p.brand)}</span><h3>${escapeHtml(p.name)}</h3><p>${escapeHtml(p.notes)}</p><div class="inventory-specs"><span>Цена за 1 мл</span><strong>${money(p.price)}</strong><span>Закупочная цена за 1 мл масла</span><strong>${money(p.cost)}</strong><span>Остаток масла</span><strong>${stockMl(p.stock)}</strong><span>Можно продать смеси</span><strong>${stockMl(itemMaxVolume(p))}</strong><span>Мин. остаток</span><strong>${stockMl(p.minStock)}</strong><span>Макс. продажа за раз</span><strong>${stockMl(p.maxSaleVolumeMl)}</strong><span>Статус</span><strong><span class="status inventory-status ${p.status === "ACTIVE" ? "active" : "archived"}">${statusTitle(p.status)}</span></strong></div></div></div>
     <div class="modal-foot product-actions">${isAdmin() ? `<button class="btn btn-secondary" data-action="edit-product" data-id="${p.id}">${icon("edit", 14)} Редактировать</button><button class="btn btn-secondary" data-action="replace-product-photo" data-kind="PERFUME" data-id="${p.id}">${icon("plus", 14)} ${p.imageDataUrl ? "Заменить фото" : "Добавить фото"}</button><button class="btn btn-secondary" data-action="stock-movements" data-id="${p.id}">${icon("log", 14)} История склада</button><button class="btn btn-secondary" data-action="adjust-stock" data-id="${p.id}">${icon("warehouse", 14)} Остаток</button><button class="btn ${p.status === "ARCHIVED" ? "btn-primary" : "btn-danger"}" data-action="${p.status === "ARCHIVED" ? "restore-product" : "archive-product"}" data-id="${p.id}">${icon(p.status === "ARCHIVED" ? "unlock" : "trash", 14)} ${p.status === "ARCHIVED" ? "Восстановить" : "В архив"}</button>` : ""}${showCartButton ? `<button class="btn btn-primary" data-action="modal-add-to-cart" data-kind="PERFUME" data-id="${p.id}" ${p.status !== "ACTIVE" || p.stock <= 0 ? "disabled" : ""}>${icon("cart", 14)} Продать</button>` : ""}</div>
   `, "lg");
 }
@@ -1584,9 +1595,9 @@ function showProductForm(product = null) {
         <label>Название<input class="input" name="name" required value="${escapeHtml(product?.name || "")}"></label>
         <input type="hidden" name="volumeMl" value="${product?.volumeMl || 1}">
         <label>SKU<input class="input" name="sku" required value="${escapeHtml(product?.sku || "")}"></label>
-        <label>Закупочная цена за 1 мл<input class="input" name="purchasePrice" type="number" min="1" step="1" required value="${product?.cost || 0}"></label>
-        <label>Цена за 1 мл<input class="input" name="salePrice" type="number" min="1" step="1" required value="${product?.price || 0}"></label>
-        <label>Фактический остаток, мл<input class="input" name="stockQuantity" type="number" min="0" step="1" required value="${product?.stock || 0}"></label>
+        <label>Закупочная цена за 1 мл<input class="input" name="purchasePrice" type="number" min="1" max="999999999999.99" step="0.01" required value="${product?.cost || 0}"></label>
+        <label>Цена за 1 мл<input class="input" name="salePrice" type="number" min="1" max="999999999999.99" step="0.01" required value="${product?.price || 0}"></label>
+        <label>Остаток масла, мл<input class="input" name="stockQuantity" type="number" min="0" step="1" required ${product ? "disabled title='Для изменения используйте складскую операцию'" : ""} value="${product?.stock || 0}"></label>
         <label>Минимальный остаток, мл<input class="input" name="minStockQuantity" type="number" min="0" step="1" required value="${product?.minStock || 1}"></label>
         <label>Макс. продажа за раз, мл<input class="input" name="maxSaleVolumeMl" type="number" min="1" max="5000" step="1" required value="${product?.maxSaleVolumeMl || 5000}"></label>
         <label class="file-input-label">Фото парфюма<input class="input" name="imageFile" type="file" accept="image/*"><input type="hidden" name="imageDataUrl" value="${escapeHtml(product?.imageDataUrl || "")}"><span class="form-hint">${imageHint(product)}</span></label>
@@ -1605,9 +1616,9 @@ function showBottleForm(bottle = null) {
         <label>Название<input class="input" name="name" required value="${escapeHtml(bottle?.name || "")}" placeholder="Флакончик 10 мл"></label>
         <label>Объём, мл<input class="input" name="volumeMl" type="number" min="1" max="5000" step="1" required value="${bottle?.volumeMl || 10}"></label>
         <label>SKU<input class="input" name="sku" required value="${escapeHtml(bottle?.sku || "")}" placeholder="BTL-010"></label>
-        <label>Закупочная цена за 1 шт<input class="input" name="purchasePrice" type="number" min="1" step="1" required value="${bottle?.cost || 1}"></label>
-        <label>Цена за 1 шт<input class="input" name="salePrice" type="number" min="1" step="1" required value="${bottle?.price || 1}"></label>
-        <label>Фактический остаток, шт<input class="input" name="stockQuantity" type="number" min="0" step="1" required value="${bottle?.stock || 0}"></label>
+        <label>Закупочная цена за 1 шт<input class="input" name="purchasePrice" type="number" min="1" max="999999999999.99" step="0.01" required value="${bottle?.cost || 1}"></label>
+        <label>Цена за 1 шт<input class="input" name="salePrice" type="number" min="1" max="999999999999.99" step="0.01" required value="${bottle?.price || 1}"></label>
+        <label>Фактический остаток, шт<input class="input" name="stockQuantity" type="number" min="0" step="1" required ${bottle ? "disabled title='Для изменения используйте складскую операцию'" : ""} value="${bottle?.stock || 0}"></label>
         <label>Минимальный остаток, шт<input class="input" name="minStockQuantity" type="number" min="0" step="1" required value="${bottle?.minStock || 0}"></label>
         <label class="file-input-label">Фото флакончика<input class="input" name="imageFile" type="file" accept="image/*"><input type="hidden" name="imageDataUrl" value="${escapeHtml(bottle?.imageDataUrl || "")}"><span class="form-hint">${imageHint(bottle)}</span></label>
       </div>
@@ -1619,11 +1630,11 @@ function showBottleForm(bottle = null) {
 function showBottleStockForm(bottle) {
   if (!bottle) return;
   showModal(`
-    <form id="bottle-stock-form" data-id="${bottle.id}" data-current-stock="${Number(bottle.stock || 0)}">
+    <form id="bottle-stock-form" data-id="${bottle.id}" data-version="${bottle.version}">
       <div class="modal-head"><div><h2>Остаток флакончиков</h2><p>${escapeHtml(bottle.name)} · сейчас ${pieces(bottle.stock)}</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
       <div class="modal-body form-grid">
         <label>Операция<select class="input" name="operation" required><option value="RECEIPT">Приход</option><option value="WRITE_OFF">Списание</option><option value="INVENTORY">Инвентаризация</option></select></label>
-        <label>Количество, шт<input class="input" name="amount" type="number" min="1" step="1" required placeholder="Введите число без + и -"></label>
+        <label>Количество, шт<input class="input" name="amount" type="number" min="0" step="1" required placeholder="0 допустим для инвентаризации"></label>
       </div>
       <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Отмена</button><button class="btn btn-primary" type="submit">${icon("check", 14)} Обновить остаток</button></div>
     </form>
@@ -1633,18 +1644,18 @@ function showBottleStockForm(bottle) {
 function showStockForm(product) {
   if (!product) return;
   showModal(`
-    <form id="stock-form" data-id="${product.id}" data-current-stock="${Number(product.stock || 0)}">
+    <form id="stock-form" data-id="${product.id}" data-version="${product.version}">
       <div class="modal-head"><div><h2>Корректировка остатка</h2><p>${escapeHtml(product.name)} · сейчас ${stockMl(product.stock)}</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
       <div class="modal-body form-grid">
         <label>Операция<select class="input" name="operation" required><option value="RECEIPT">Приход</option><option value="WRITE_OFF">Списание</option><option value="INVENTORY">Инвентаризация</option></select></label>
-        <label>Количество, мл<input class="input" name="amount" type="number" min="1" step="1" required placeholder="Введите число без + и -"></label>
+        <label>Количество масла, мл<input class="input" name="amount" type="number" min="0" step="0.01" required placeholder="0 допустим для инвентаризации"></label>
       </div>
       <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Отмена</button><button class="btn btn-primary" type="submit">${icon("check", 14)} Обновить остаток</button></div>
     </form>
   `, "sm");
 }
 
-async function showStockMovements(id) {
+async function showStockMovements(id, page = 0) {
   const product = state.perfumes.find((p) => p.id === id);
   if (!product) return;
 
@@ -1654,13 +1665,14 @@ async function showStockMovements(id) {
   `, "lg");
 
   try {
-    const movements = await apiClient.get(`/perfumes/${id}/stock-movements`);
+    const history = await apiClient.get(`/perfumes/${id}/stock-movements?page=${page}&size=20`);
+    const movements=history.items;
     showModal(`
       <div class="modal-head"><div><h2>История склада</h2><p>${escapeHtml(product.name)} · ${escapeHtml(product.sku)}</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
       <div class="modal-body">
         <div class="table-scroll"><table><thead><tr><th>Дата</th><th>Изменение</th><th>Источник</th><th>Причина</th><th>Кто сделал</th></tr></thead><tbody>${(movements || []).map((m) => `<tr><td>${formatDateTime(m.createdAt)}</td><td><strong class="movement-delta ${Number(m.delta) < 0 ? "negative" : "positive"}">${Number(m.delta) > 0 ? "+" : ""}${stockMl(m.delta)}</strong></td><td>${escapeHtml(stockSourceTitle(m.sourceType, m.sourceId))}</td><td>${escapeHtml(stockReasonTitle(m.reason))}</td><td>${escapeHtml(userTitle(m.createdByUserId))}</td></tr>`).join("") || `<tr><td colspan="5">Движений склада пока нет</td></tr>`}</tbody></table></div>
       </div>
-      <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Закрыть</button></div>
+      <div class="modal-foot"><span>${page*20+1}–${page*20+movements.length} из ${history.total}</span><button class="btn btn-secondary" data-action="stock-history-page" data-id="${id}" data-history-page="${page-1}" ${page===0?"disabled":""}>Назад</button><button class="btn btn-secondary" data-action="stock-history-page" data-id="${id}" data-history-page="${page+1}" ${(page+1)*20>=history.total?"disabled":""}>Вперёд</button><button type="button" class="btn btn-secondary" data-action="close-modal">Закрыть</button></div>
     `, "lg");
   } catch (error) {
     showToast("Не удалось загрузить историю склада", error.message || "Не удалось выполнить запрос");
@@ -1722,10 +1734,27 @@ function showExpenseForm() {
   showModal(`
     <form id="expense-form">
       <div class="modal-head"><div><h2>Новый расход</h2><p>Расход попадёт в дневной отчёт.</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
-      <div class="modal-body form-grid"><label>Название<input class="input" name="title" required placeholder="Например: Аренда"></label><label>Категория<select class="input" name="category" required><option value="Аренда">Аренда</option><option value="Упаковка">Упаковка</option><option value="Доставка">Доставка</option><option value="Другое">Другое</option></select></label><label>Сумма<input class="input" name="amount" type="number" min="1" step="1" required></label><label>Комментарий<input class="input" name="comment" placeholder="Детали расхода"></label></div>
+      <div class="modal-body form-grid"><label>Название<input class="input" name="title" required placeholder="Например: Аренда"></label><label>Категория<select class="input" name="category" required><option value="Аренда">Аренда</option><option value="Упаковка">Упаковка</option><option value="Доставка">Доставка</option><option value="Другое">Другое</option></select></label><label>Сумма<input class="input" name="amount" type="number" min="1" max="999999999999.99" step="0.01" required></label><label>Источник средств<select class="input" name="cashShiftId" required><option value="" disabled selected>Выберите источник</option><option value="external">Вне кассы</option>${state.currentShift?.status === "OPEN" ? `<option value="${state.currentShift.id}">Касса смены №${state.currentShift.dailyShiftNumber}</option>` : ""}</select></label><label>Комментарий<input class="input" name="comment" placeholder="Детали расхода"></label></div>
       <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Отмена</button><button class="btn btn-primary" type="submit">${icon("check", 14)} Сохранить</button></div>
     </form>
   `, "lg");
+}
+
+async function loadShiftBalance(shiftId, element) {
+  const session = authStorage.sessionKey();
+  try {
+    const balance = await apiClient.get(`/cash-shifts/${shiftId}/balance`);
+    if (!element.isConnected || session !== authStorage.sessionKey()) return;
+    element.innerHTML = `<span>Остаток в кассе по данным приложения</span>
+      <strong class="shift-balance-total">${money(balance.balance)}</strong>
+      <dl><div><dt>Начальная сумма</dt><dd>${money(balance.openingAmount)}</dd></div>
+      <div><dt>Продажи · все оплаты</dt><dd>+ ${money(balance.sales)}</dd></div>
+      <div><dt>Расходы из кассы</dt><dd>− ${money(balance.expenses)}</dd></div></dl>`;
+  } catch {
+    if (element.isConnected && session === authStorage.sessionKey()) {
+      element.textContent = 'Не удалось загрузить остаток. Откройте окно ещё раз для повторной проверки.';
+    }
+  }
 }
 
 function showShiftModal() {
@@ -1737,10 +1766,11 @@ function showShiftModal() {
   showModal(`
     <form id="shift-form" data-open="${open}">
       <div class="modal-head"><div><h2>${open ? "Закрытие кассы" : "Открытие кассы"}</h2><p>${open ? shiftDisplay(state.currentShift) : "Начало новой кассовой смены"}</p></div><button type="button" class="icon-btn" data-action="close-modal">${icon("x", 16)}</button></div>
-      <div class="modal-body form-grid"><label>${open ? "Фактическая сумма в кассе" : "Сумма на старте"}<input class="input" name="cash" type="number" min="0" step="0.01" required value="0"></label>${open ? `<label>Комментарий<input class="input" name="comment" placeholder="Комментарий к закрытию"></label>` : ""}</div>
+      <div class="modal-body form-grid">${open ? `<div class="shift-balance" id="shift-balance" role="status">Загружаем остаток в кассе…</div>` : ""}<label>${open ? "Фактическая общая сумма (наличные, карта, перевод)" : "Общая сумма на старте"}<input class="input" name="cash" type="number" min="0" step="0.01" required value="0"></label>${open ? `<label>Комментарий<input class="input" name="comment" placeholder="Комментарий к закрытию"></label>` : ""}</div>
       <div class="modal-foot"><button type="button" class="btn btn-secondary" data-action="close-modal">Отмена</button><button class="btn ${open ? "btn-danger" : "btn-primary"}" type="submit" ${state.shiftRequestPending ? "disabled" : ""}>${icon(open ? "lock" : "unlock", 14)} ${open ? "Закрыть" : "Открыть"}</button></div>
     </form>
   `, "sm");
+  if (open) loadShiftBalance(state.currentShift.id, document.getElementById('shift-balance'));
 }
 
 function showToast(title, text = "") {
@@ -1774,7 +1804,7 @@ function addToCart(id, kind = "PERFUME") {
     showToast(`${productTitle} в архиве`, "Архивную карточку нельзя добавить в чек");
     return;
   }
-  if (Number(product.stock || 0) <= 0) {
+  if (itemMaxVolume(product) < 1) {
     showToast(`${productTitle} закончился`, `${product.name} сейчас 0 ${quantityUnit(product)}. Пополните остаток на складе.`);
     return;
   }
@@ -1794,8 +1824,9 @@ function addToCart(id, kind = "PERFUME") {
 
 document.addEventListener("click", (event) => {
   const pageButton = event.target.closest("[data-page]");
-  if (pageButton && isAuthenticated()) {
+  if (pageButton && !pageButton.dataset.action && isAuthenticated()) {
     state.page = pageButton.dataset.page;
+    run(loadVisiblePage);
     state.sidebarOpen = false;
     state.notificationsOpen = false;
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1805,6 +1836,7 @@ document.addEventListener("click", (event) => {
 
   const paymentButton = event.target.closest("[data-payment]");
   if (paymentButton) {
+    if (pendingCheckout()) return;
     state.payment = normalizePayment(paymentButton.dataset.payment);
     render();
     return;
@@ -1814,7 +1846,7 @@ document.addEventListener("click", (event) => {
   if (filterButton) {
     state.inventoryFilter = filterButton.dataset.inventoryFilter;
     resetPagination("inventory");
-    render();
+    run(() => loadPage("inventory"));
     return;
   }
 
@@ -1823,7 +1855,7 @@ document.addEventListener("click", (event) => {
     state.warehouseCatalogType = warehouseCatalogButton.dataset.warehouseCatalog || "perfumes";
     state.inventoryFilter = "all";
     resetPagination("inventory");
-    render();
+    run(() => loadPage("inventory"));
     return;
   }
 
@@ -1831,7 +1863,7 @@ document.addEventListener("click", (event) => {
   if (cashCatalogButton) {
     state.cashCatalogType = cashCatalogButton.dataset.cashCatalog || "perfumes";
     resetPagination("cash");
-    render();
+    run(() => loadPage("cash"));
     return;
   }
 
@@ -1862,7 +1894,6 @@ document.addEventListener("click", (event) => {
   const viewButton = event.target.closest("[data-view]");
   if (viewButton) {
     state.inventoryView = viewButton.dataset.view;
-    resetPagination("inventory");
     render();
     return;
   }
@@ -1889,20 +1920,20 @@ document.addEventListener("click", (event) => {
     const size = Number(actionEl.dataset.pageSize || 10);
     paginationState(key).size = size;
     resetPagination(key);
-    render();
+    run(() => loadPage(key));
     return;
   }
   if (action === "page-prev" || action === "page-next") {
     const key = actionEl.dataset.pageKey;
     const config = paginationState(key);
     config.page += action === "page-next" ? 1 : -1;
-    render();
+    run(() => loadPage(key));
     return;
   }
   if (action === "page-go") {
     const key = actionEl.dataset.pageKey;
     paginationState(key).page = Math.max(1, Number(actionEl.dataset.page || 1));
-    render();
+    run(() => loadPage(key));
     return;
   }
 
@@ -1910,7 +1941,7 @@ document.addEventListener("click", (event) => {
     state.reportDetail = actionEl.dataset.detail || "sales";
     resetPagination("reportSales");
     resetPagination("reportExpenses");
-    render();
+    run(() => loadPage(state.reportDetail === "expenses" ? "reportExpenses" : "reportSales"));
     return;
   }
 
@@ -1932,10 +1963,14 @@ document.addEventListener("click", (event) => {
   if (action === "clear-audit-date") {
     state.auditDateQuery = "";
     resetPagination("auditLog");
-    render();
+    run(() => loadPage("auditLog"));
     return;
   }
 
+  if (pendingCheckout() && ["add-to-cart", "modal-add-to-cart", "decrease-qty", "increase-qty", "remove-from-cart"].includes(action)) {
+    showToast("Дождитесь результата продажи", "Незавершённый чек сохранён для повторной проверки");
+    return;
+  }
   switch (action) {
     case "toggle-sidebar": state.sidebarOpen = !state.sidebarOpen; render(); break;
     case "close-sidebar": state.sidebarOpen = false; render(); break;
@@ -1957,6 +1992,12 @@ document.addEventListener("click", (event) => {
       closeModal();
       addToCart(id, actionEl.dataset.kind || "PERFUME");
       break;
+    case "remove-from-cart": {
+      state.cart = state.cart.filter(item => cartItemKey(item) !== actionEl.dataset.key);
+      state.cartDiscountAmount = cartDiscountAmount();
+      renderPreservingScroll();
+      break;
+    }
     case "increase-qty": {
       const key = actionEl.dataset.key;
       const item = state.cart.find((x) => cartItemKey(x) === key);
@@ -1977,12 +2018,13 @@ document.addEventListener("click", (event) => {
       break;
     }
     case "checkout":
-      if (state.payment === "MIXED") showMixedPaymentModal();
+      if (pendingCheckout()) run(() => submitSale());
+      else if (state.payment === "MIXED") showMixedPaymentModal();
       else run(() => submitSale());
       break;
     case "toggle-shift": showShiftModal(); break;
     case "sale-detail": showSaleDetail(id); break;
-    case "open-product-photo": showProductPhoto(actionEl.dataset.kind || "PERFUME", id); break;
+    case "open-product-photo": run(() => showProductPhoto(actionEl.dataset.kind || "PERFUME", id)); break;
     case "replace-product-photo": chooseAndUploadPhoto("PERFUME", id); break;
     case "replace-bottle-photo": chooseAndUploadPhoto("BOTTLE", id); break;
     case "product-detail": actionEl.dataset.kind === "BOTTLE" ? showBottleDetail(id) : showProductDetail(id); break;
@@ -1992,6 +2034,7 @@ document.addEventListener("click", (event) => {
     case "edit-bottle": showBottleForm(state.bottles.find((b) => b.id === id)); break;
     case "adjust-stock": showStockForm(state.perfumes.find((p) => p.id === id)); break;
     case "adjust-bottle-stock": showBottleStockForm(state.bottles.find((b) => b.id === id)); break;
+    case "stock-history-page": showStockMovements(id,Number(actionEl.dataset.historyPage)); break;
     case "stock-movements": showStockMovements(id); break;
     case "archive-product": showArchiveConfirm(state.perfumes.find((p) => p.id === id)); break;
     case "archive-confirm": run(async () => { await apiClient.patch(`/perfumes/${id}/archive`); closeModal(); await loadWorkspace(); showToast("Парфюм отправлен в архив"); }); break;
@@ -2002,6 +2045,7 @@ document.addEventListener("click", (event) => {
     case "approve-user": run(async () => { await apiClient.post(`/admin/registrations/${id}/approve`, { adminComment: "Подтверждено из web-админки" }); await loadAdminData(false); showToast("Пользователь подтверждён", "Ссылка на пароль отправлена через Telegram"); }); break;
     case "reject-user": showRejectRegistrationForm(id); break;
     case "change-worker-role": showWorkerRoleForm(state.workers.find((worker) => worker.id === id)); break;
+    case "reissue-password": run(async () => {await apiClient.post(`/admin/workers/${id}/password-setup`,{});showToast("Новая ссылка поставлена в очередь");}); break;
     case "toggle-worker": run(async () => { await apiClient.patch(`/admin/workers/${id}/status`, { status: actionEl.dataset.status, reason: activeStatusReason(actionEl.dataset.status) }); await loadAdminData(false); showToast("Статус сотрудника обновлён"); }); break;
     case "logout": logout(); break;
     case "close-modal": closeModal(); break;
@@ -2012,25 +2056,25 @@ document.addEventListener("input", (event) => {
   if (event.target.id === "product-search") {
     state.productQuery = event.target.value;
     resetPagination("cash");
-    renderPreservingInput("product-search", event.target.selectionStart, event.target.selectionEnd);
+    searchPage("cash", "product-search", event.target.selectionStart, event.target.selectionEnd);
     return;
   }
   if (event.target.id === "inventory-search") {
     state.inventoryQuery = event.target.value;
     resetPagination("inventory");
-    renderPreservingInput("inventory-search", event.target.selectionStart, event.target.selectionEnd);
+    searchPage("inventory", "inventory-search", event.target.selectionStart, event.target.selectionEnd);
     return;
   }
   if (event.target.id === "sales-search") {
     state.salesQuery = event.target.value;
     resetPagination("sales");
-    renderPreservingInput("sales-search", event.target.selectionStart, event.target.selectionEnd);
+    searchPage("sales", "sales-search", event.target.selectionStart, event.target.selectionEnd);
     return;
   }
   if (event.target.id === "profile-sales-search") {
     state.profileSalesQuery = event.target.value;
     resetPagination("profileSales");
-    renderPreservingInput("profile-sales-search", event.target.selectionStart, event.target.selectionEnd);
+    searchPage("profileSales", "profile-sales-search", event.target.selectionStart, event.target.selectionEnd);
     return;
   }
   if (event.target.id === "mixed-cash-amount" || event.target.id === "mixed-noncash-amount") {
@@ -2052,10 +2096,11 @@ document.addEventListener("input", (event) => {
   if (event.target.id === "report-sales-search") {
     state.reportSalesQuery = event.target.value;
     resetPagination("reportSales");
-    renderPreservingInput("report-sales-search", event.target.selectionStart, event.target.selectionEnd);
+    searchPage("reportSales", "report-sales-search", event.target.selectionStart, event.target.selectionEnd);
     return;
   }
   if (event.target.id === "cart-discount") {
+    if (pendingCheckout()) return;
     const maxDiscount = maxSaleDiscountAmount();
     const rawDiscount = Number(event.target.value || 0);
     const nextDiscount = Math.min(Math.max(rawDiscount, 0), maxDiscount);
@@ -2069,6 +2114,7 @@ document.addEventListener("input", (event) => {
   }
   const qtyInput = event.target.closest("[data-qty-input]");
   if (qtyInput) {
+    if (pendingCheckout()) return;
     const key = qtyInput.dataset.key;
     const item = state.cart.find((x) => cartItemKey(x) === key);
     if (!item) return;
@@ -2117,19 +2163,19 @@ document.addEventListener("change", (event) => {
   if (event.target.id === "audit-date") {
     state.auditDateQuery = event.target.value || "";
     resetPagination("auditLog");
-    render();
+    run(() => loadPage("auditLog"));
     return;
   }
   if (event.target.id === "sales-payment") {
     state.salesPaymentFilter = event.target.value || "ALL";
     resetPagination("sales");
-    render();
+    run(() => loadPage("sales"));
     return;
   }
   if (event.target.id === "report-sales-payment") {
     state.reportSalesPayment = event.target.value || "ALL";
     resetPagination("reportSales");
-    render();
+    run(() => loadPage("reportSales"));
   }
 });
 
@@ -2158,7 +2204,6 @@ document.addEventListener("submit", (event) => {
     run(async () => {
       const auth = await apiClient.post("/auth/login", { email: data.get("email"), password: data.get("password") });
       authStorage.save(auth);
-      state.token = auth.accessToken;
       state.user = { id: auth.userId, fullName: auth.fullName, role: auth.role };
       await loadWorkspace();
       showToast("Вход выполнен", `${auth.fullName} · ${auth.role}`);
@@ -2206,9 +2251,9 @@ document.addEventListener("submit", (event) => {
         name: data.get("name"),
         volumeMl: Number(data.get("volumeMl") || 1),
         sku: data.get("sku"),
-        purchasePrice: Math.max(1, Math.trunc(Number(data.get("purchasePrice") || 0))),
-        salePrice: Math.max(1, Math.trunc(Number(data.get("salePrice") || 0))),
-        stockQuantity: Number(data.get("stockQuantity")),
+        purchasePrice: Number(data.get("purchasePrice")),
+        salePrice: Number(data.get("salePrice")),
+        ...(!productId ? { stockQuantity: Number(data.get("stockQuantity")) } : {}),
         minStockQuantity: Number(data.get("minStockQuantity")),
         maxSaleVolumeMl: Number(data.get("maxSaleVolumeMl")),
         imageDataUrl,
@@ -2229,9 +2274,9 @@ document.addEventListener("submit", (event) => {
         name: data.get("name"),
         volumeMl: Math.max(1, Math.trunc(Number(data.get("volumeMl") || 1))),
         sku: data.get("sku"),
-        purchasePrice: Math.max(1, Math.trunc(Number(data.get("purchasePrice") || 0))),
-        salePrice: Math.max(1, Math.trunc(Number(data.get("salePrice") || 0))),
-        stockQuantity: Math.max(0, Math.trunc(Number(data.get("stockQuantity") || 0))),
+        purchasePrice: Number(data.get("purchasePrice")),
+        salePrice: Number(data.get("salePrice")),
+        ...(!bottleId ? { stockQuantity: Math.max(0, Math.trunc(Number(data.get("stockQuantity") || 0))) } : {}),
         minStockQuantity: Math.max(0, Math.trunc(Number(data.get("minStockQuantity") || 0))),
         imageDataUrl,
       };
@@ -2243,31 +2288,22 @@ document.addEventListener("submit", (event) => {
     });
   }
 
-  if (form.id === "bottle-stock-form") {
-    const operation = data.get("operation");
-    const amount = Math.max(1, Math.trunc(Number(data.get("amount") || 0)));
-    const apiOperation = operation === "RECEIPT" ? "INCOME" : operation;
-    const reason = operation === "WRITE_OFF" ? "Списание" : operation === "INVENTORY" ? "Инвентаризация" : "Приход";
+  if (form.id === "bottle-stock-form" || form.id === "stock-form") {
     run(async () => {
-      await apiClient.post(`/bottles/${form.dataset.id}/stock-adjustments`, { quantity: amount, operation: apiOperation });
+      const payload = stockAdjustment(data.get("operation"), data.get("amount"), Number(form.dataset.version), undefined, form.id === "stock-form");
+      const resource = form.id === "bottle-stock-form" ? "bottles" : "perfumes";
+      try {
+        await apiClient.post(`/${resource}/${form.dataset.id}/stock-adjustments`, payload);
+      } catch (error) {
+        if (error.code === "STOCK_VERSION_CONFLICT") {
+          closeModal();
+          await loadWorkspace();
+        }
+        throw error;
+      }
       closeModal();
       await loadWorkspace();
-      showToast("Остаток флакончиков обновлён", reason);
-    });
-  }
-
-  if (form.id === "stock-form") {
-    const operation = data.get("operation");
-    const amount = Math.max(1, Math.trunc(Number(data.get("amount") || 0)));
-    const currentStock = Number(form.dataset.currentStock || 0);
-    const operationTitle = operation === "WRITE_OFF" ? "Списание" : operation === "INVENTORY" ? "Инвентаризация" : "Приход";
-    const delta = operation === "WRITE_OFF" ? -amount : operation === "INVENTORY" ? amount - currentStock : amount;
-    const reason = operation === "INVENTORY" ? `${operationTitle}: фактический остаток ${amount} мл` : `${operationTitle}: ${amount} мл`;
-    run(async () => {
-      await apiClient.post(`/perfumes/${form.dataset.id}/stock-adjustments`, { delta, reason });
-      closeModal();
-      await loadWorkspace();
-      showToast("Остаток обновлён", `${operationTitle} сохранена`);
+      showToast("Остаток обновлён", "Складская операция сохранена");
     });
   }
 
@@ -2276,8 +2312,10 @@ document.addEventListener("submit", (event) => {
       await apiClient.post("/expenses", {
         title: data.get("title"),
         category: data.get("category"),
-        amount: Math.max(1, Math.trunc(Number(data.get("amount") || 0))),
-        comment: data.get("comment")
+        amount: Number(data.get("amount")),
+        comment: data.get("comment"),
+        fundingSource: data.get("cashShiftId") !== "external" ? "CASH_SHIFT" : "EXTERNAL",
+        cashShiftId: data.get("cashShiftId") !== "external" ? Number(data.get("cashShiftId")) : null
       });
       closeModal();
       await loadWorkspace();

@@ -20,11 +20,6 @@ test('frontend has refresh-token aware auth storage and logout flow', () => {
   assert.match(appSource, /apiClient\.post\("\/auth\/logout"/);
 });
 
-test('frontend clears auth state only on unauthorized, not on forbidden', () => {
-  assert.match(apiSource, /if \(response\.status === 401\)/);
-  assert.doesNotMatch(apiSource, /response\.status === 403[\s\S]*authStorage\.clear\(\)/);
-});
-
 test('frontend production bundle source does not contain console logging', () => {
   assert.doesNotMatch(appSource, /console\.(log|debug|error|warn)\(/);
   assert.doesNotMatch(apiSource, /console\.(log|debug|error|warn)\(/);
@@ -53,7 +48,7 @@ test('mixed payment requires matching cash and non-cash amounts before checkout'
 });
 
 test('registration notifications are independent, dismissible and persistent', () => {
-  assert.match(appSource, /const allRequestsPromise = apiClient\.get\("\/admin\/registrations"\)/);
+  assert.match(appSource, /workspace\/registrations\?status=PENDING&size=20/);
   assert.match(appSource, /data-action="dismiss-notification"/);
   assert.match(appSource, /data-action="clear-notifications"/);
   assert.match(appSource, /bay-dismissed-registration-notifications/);

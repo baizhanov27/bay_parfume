@@ -9,7 +9,7 @@ const palette = [
 ];
 
 export function stockText(item) {
-  return item?.kind === "BOTTLE" ? pieces(item.stock) : stockMl(item.stock);
+  return item?.kind === "BOTTLE" ? pieces(item.stock) : `${stockMl(item.stock)} масла`;
 }
 
 export function quantityUnit(item) {
@@ -17,7 +17,7 @@ export function quantityUnit(item) {
 }
 
 export function unitPriceTitle(item) {
-  return item?.kind === "BOTTLE" ? "за 1 шт" : "за 1 мл";
+  return item?.kind === "BOTTLE" ? "за 1 шт" : "за 1 мл смеси";
 }
 
 export function stockTagText(p) {
@@ -40,9 +40,9 @@ export function clampVolumeMl(value, min, max) {
 
 export function itemMaxVolume(item) {
   if (item?.kind === "BOTTLE") {
-    return Math.max(1, Number(item.stock || 0));
+    return Math.min(5000, Math.max(0, Number(item.stock || 0)));
   }
-  return Math.min(Number(item.stock || 0), Number(item.maxSaleVolumeMl || 5000), 5000);
+  return Math.min(Math.floor(Math.round(Number(item.stock || 0) * 100) / 60), Number(item.maxSaleVolumeMl || 5000), 5000);
 }
 
 export function mapPerfume(p) {
@@ -57,9 +57,11 @@ export function mapPerfume(p) {
     price: Number(p.salePrice || 0),
     cost: Number(p.purchasePrice || 0),
     stock: Number(p.stockQuantity || 0),
+    version: p.version,
     minStock: Number(p.minStockQuantity || 0),
     maxSaleVolumeMl: Number(p.maxSaleVolumeMl || 5000),
     sku: p.sku,
+    hasImage: p.hasImage,
     imageDataUrl: p.imageDataUrl || "",
     status: p.status,
     category: p.status === "ARCHIVED" ? "Архив" : "Склад",
@@ -82,9 +84,11 @@ export function mapBottle(b) {
     price: Number(b.salePrice || 0),
     cost: Number(b.purchasePrice || 0),
     stock: Number(b.stockQuantity || 0),
+    version: b.version,
     minStock: Number(b.minStockQuantity || 0),
     maxSaleVolumeMl: Number(b.stockQuantity || 0),
     sku: b.sku,
+    hasImage: b.hasImage,
     imageDataUrl: b.imageDataUrl || "",
     status: b.status,
     category: b.status === "ARCHIVED" ? "Архив" : "Склад",

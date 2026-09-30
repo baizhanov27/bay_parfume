@@ -1,19 +1,20 @@
 /** Reads current state on each call; no DOM, storage or network dependencies. */
 export function createCartModel(state) {
+  const cents = value => Math.round((value + Number.EPSILON) * 100) / 100;
   function maxSaleDiscountPercent() {
     return Number(state.settings?.maxSaleDiscountPercent ?? 0);
   }
 
   function cartGrossTotal() {
-    return state.cart.reduce((sum, item) => sum + item.price * item.qty, 0);
+    return cents(state.cart.reduce((sum, item) => sum + item.price * item.qty, 0));
   }
 
   function maxSaleDiscountAmount() {
-    return cartGrossTotal() * maxSaleDiscountPercent() / 100;
+    return cents(cartGrossTotal() * maxSaleDiscountPercent() / 100);
   }
 
   function cartDiscountAmount() {
-    return Math.min(Math.max(Number(state.cartDiscountAmount || 0), 0), maxSaleDiscountAmount());
+    return cents(Math.min(Math.max(Number(state.cartDiscountAmount || 0), 0), maxSaleDiscountAmount()));
   }
 
   function cartDiscountPercent() {
@@ -22,7 +23,7 @@ export function createCartModel(state) {
   }
 
   function cartFinalTotal() {
-    return Math.max(0, cartGrossTotal() - cartDiscountAmount());
+    return cents(Math.max(0, cartGrossTotal() - cartDiscountAmount()));
   }
 
   return { maxSaleDiscountPercent, cartGrossTotal, maxSaleDiscountAmount, cartDiscountAmount, cartDiscountPercent, cartFinalTotal };

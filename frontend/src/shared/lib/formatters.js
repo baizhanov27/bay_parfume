@@ -1,5 +1,11 @@
+let businessTimeZone = 'Asia/Bishkek';
+export function setBusinessTimeZone(zone) {
+  new Intl.DateTimeFormat('en', { timeZone: zone }).format(new Date());
+  businessTimeZone = zone;
+}
+
 export function money(value) {
-  return new Intl.NumberFormat("ru-RU").format(Number(value || 0)) + " ⃀";
+  return new Intl.NumberFormat("ru-RU").format(Number(value || 0)) + " сом";
 }
 
 export function moneyOrDash(value) {
@@ -27,7 +33,7 @@ export function shiftDisplay(shift) {
 export function formatDateTime(value) {
   if (!value) return "—";
   try {
-    return new Intl.DateTimeFormat("ru-RU", {
+    return new Intl.DateTimeFormat("ru-RU", { timeZone: businessTimeZone,
       day: "2-digit",
       month: "short",
       hour: "2-digit",
@@ -41,7 +47,7 @@ export function formatDateTime(value) {
 export function formatAuditDate(value) {
   if (!value) return "—";
   try {
-    return new Intl.DateTimeFormat("ru-RU", {
+    return new Intl.DateTimeFormat("ru-RU", { timeZone: businessTimeZone,
       day: "2-digit",
       month: "2-digit",
       year: "2-digit"
@@ -54,21 +60,35 @@ export function formatAuditDate(value) {
 export function formatTime(value) {
   if (!value) return "—";
   try {
-    return new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+    return new Intl.DateTimeFormat("ru-RU", { timeZone: businessTimeZone, hour: "2-digit", minute: "2-digit" }).format(new Date(value));
   } catch {
     return "—";
   }
 }
 
-export function formatDate(value) {
-  if (!value) return new Date().toISOString().slice(0, 10);
-  return value instanceof Date ? value.toISOString().slice(0, 10) : value;
+export function formatDate(value = new Date()) {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const parts = new Intl.DateTimeFormat('en', { timeZone: businessTimeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(value));
+  const part = type => parts.find(p => p.type === type).value;
+  return `${part('year')}-${part('month')}-${part('day')}`;
 }
-
 export function addDays(date, days) {
-  const next = new Date(date);
-  next.setDate(next.getDate() + days);
-  return next;
+  const next = new Date(`${formatDate(date)}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + days);
+  return next.toISOString().slice(0, 10);
+}
+export function calendarRange(type, date) {
+  const base = new Date(`${date}T12:00:00Z`);
+  let from = new Date(base), to = new Date(base);
+  if (type === 'week') {
+    from.setUTCDate(base.getUTCDate() - (base.getUTCDay() + 6) % 7);
+    to = new Date(from); to.setUTCDate(from.getUTCDate() + 6);
+  } else if (['month', 'quarter', 'year'].includes(type)) {
+    const month = type === 'year' ? 0 : type === 'quarter' ? Math.floor(base.getUTCMonth()/3)*3 : base.getUTCMonth();
+    from = new Date(Date.UTC(base.getUTCFullYear(), month, 1));
+    to = new Date(Date.UTC(base.getUTCFullYear(), month + (type === 'year' ? 12 : type === 'quarter' ? 3 : 1), 0));
+  }
+  return { from: from.toISOString().slice(0,10), to: to.toISOString().slice(0,10) };
 }
 
 export function initials(name = "") {

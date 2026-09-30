@@ -2,6 +2,8 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 const TOKEN_KEY = 'bay_access_token';
 const REFRESH_TOKEN_KEY = 'bay_refresh_token';
 const USER_KEY = 'bay_auth_user';
+const SESSION_KEY = 'bay_auth_session';
+const NO_REFRESH = new Set(['/auth/login', '/auth/refresh', '/auth/logout', '/auth/password/setup', '/auth/password/setup/verify']);
 
 export class ApiError extends Error {
   constructor(message, status, payload, path) {
@@ -41,32 +43,58 @@ function saveAuthPayload(authResponse) {
   }));
 }
 
-async function refreshAccessToken() {
-  const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-  if (!refreshToken) return false;
+let refreshInFlight = null;
+let authGeneration = 0;
 
-  const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ refreshToken })
-  });
-  const payload = await parsePayload(response);
-  if (!response.ok) {
-    authStorage.clear();
-    return false;
-  }
-  const data = payload?.data ?? payload;
-  if (!data?.accessToken) {
-    authStorage.clear();
-    return false;
-  }
-  saveAuthPayload(data);
-  return true;
+async function refreshAccessToken(rejectedAuthorization) {
+  const refreshSession = authStorage.sessionKey();
+  if (refreshInFlight?.session === refreshSession) return refreshInFlight.promise;
+  const originalRefreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+  const generation = authGeneration;
+  if (!originalRefreshToken) return false;
+  const refresh = async () => {
+    if (generation !== authGeneration || refreshSession !== authStorage.sessionKey()) return false;
+    // A different tab can finish rotation between the 401 check and acquiring this lock.
+    const currentAccessToken=localStorage.getItem(TOKEN_KEY);
+    if(currentAccessToken && rejectedAuthorization !== `Bearer ${currentAccessToken}`) return true;
+    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+    if (refreshToken !== originalRefreshToken) return Boolean(refreshToken);
+    let response;
+    try {
+      response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken })
+      });
+    } catch {
+      throw new ApiError('Не удалось обновить сессию. Проверьте соединение.', 0, null, '/auth/refresh');
+    }
+    const payload = await parsePayload(response);
+    if (generation !== authGeneration || localStorage.getItem(REFRESH_TOKEN_KEY) !== refreshToken) return false;
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) authStorage.clear();
+      throw new ApiError(extractErrorMessage(payload, response.status, '/auth/refresh'), response.status, payload, '/auth/refresh');
+    }
+    const data = payload?.data ?? payload;
+    if (!data?.accessToken || !data?.refreshToken) {
+      throw new ApiError('Некорректный ответ обновления сессии.', 502, null, '/auth/refresh');
+    }
+    saveAuthPayload(data);
+    return true;
+  };
+  // Serialize rotation between tabs where Web Locks are available (HTTPS).
+  const pending = { session: refreshSession };
+  pending.promise = (globalThis.navigator?.locks
+    ? navigator.locks.request('bay-auth-refresh', refresh)
+    : refresh()).finally(() => { if (refreshInFlight === pending) refreshInFlight = null; });
+  refreshInFlight = pending;
+  return pending.promise;
 }
 
 const FIELD_LABELS = {
   email: 'Email',
   password: 'Пароль',
+  passwordWithinByteLimit: 'Пароль',
   brand: 'Бренд',
   name: 'Название',
   sku: 'SKU',
@@ -126,6 +154,8 @@ function extractErrorMessage(payload, status, path = '') {
 }
 
 async function request(path, options = {}, retryOnUnauthorized = true) {
+  const generation = authGeneration;
+  const session = authStorage.sessionKey();
   const headers = {
     ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     ...authHeaders(),
@@ -143,15 +173,24 @@ async function request(path, options = {}, retryOnUnauthorized = true) {
   }
 
   const payload = await parsePayload(response);
+  if (session !== authStorage.sessionKey()) {
+    throw new ApiError('Сессия изменилась', 0, { code: 'STALE_SESSION' }, path);
+  }
 
   if (!response.ok) {
-    if (response.status === 401 && retryOnUnauthorized && !path.startsWith('/auth/')) {
-      const refreshed = await refreshAccessToken();
+    if (response.status === 401 && generation !== authGeneration) {
+      throw new ApiError(fallbackMessage(401, path), 401, payload, path);
+    }
+    if (response.status === 401 && retryOnUnauthorized && !NO_REFRESH.has(path.split('?')[0])) {
+      const currentToken = localStorage.getItem(TOKEN_KEY);
+      const refreshed = currentToken && headers.Authorization !== `Bearer ${currentToken}`
+        ? true : await refreshAccessToken(headers.Authorization);
+      if (session !== authStorage.sessionKey()) throw new ApiError('Сессия изменилась', 0, { code: 'STALE_SESSION' }, path);
       if (refreshed) {
         return request(path, options, false);
       }
     }
-    if (response.status === 401) {
+    if (response.status === 401 && generation === authGeneration && !NO_REFRESH.has(path.split('?')[0])) {
       authStorage.clear();
     }
     const message = extractErrorMessage(payload, response.status, path);
@@ -169,6 +208,8 @@ async function request(path, options = {}, retryOnUnauthorized = true) {
 }
 
 export const authStorage = {
+  sessionKey: () => `${authGeneration}:${localStorage.getItem(SESSION_KEY) || authStorage.getUser()?.id || ''}`,
+  saveUser: (user) => localStorage.setItem(USER_KEY, JSON.stringify(user)),
   getToken: () => localStorage.getItem(TOKEN_KEY),
   getRefreshToken: () => localStorage.getItem(REFRESH_TOKEN_KEY),
   getUser: () => {
@@ -181,11 +222,13 @@ export const authStorage = {
       return null;
     }
   },
-  save: saveAuthPayload,
+  save: (payload) => { authGeneration += 1; localStorage.setItem(SESSION_KEY, `${Date.now()}:${Math.random()}`); saveAuthPayload(payload); },
   clear: () => {
+    authGeneration += 1;
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(REFRESH_TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    localStorage.removeItem(SESSION_KEY);
   }
 };
 

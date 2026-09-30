@@ -40,3 +40,9 @@ test('display helpers escape untrusted HTML and handle absent values', () => {
   assert.equal(moneyOrDash(null), '—');
   assert.equal(formatDateTime('invalid-date'), '—');
 });
+
+test('checkout displays and submits totals rounded to currency precision', () => {
+  const cart = createCartModel({ cart: [{ price: 1.01, qty: 1 }], cartDiscountAmount: 1, settings: { maxSaleDiscountPercent: 20 } });
+  assert.equal(cart.cartDiscountAmount(), 0.20);
+  assert.equal(cart.cartFinalTotal(), 0.81);
+});
