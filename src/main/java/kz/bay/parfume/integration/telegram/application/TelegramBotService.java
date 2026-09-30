@@ -1,6 +1,11 @@
 package kz.bay.parfume.integration.telegram.application;
 
 import kz.bay.parfume.integration.telegram.config.TelegramProperties;
+import kz.bay.parfume.modules.identity.domain.User;
+import kz.bay.parfume.modules.identity.domain.UserStatus;
+import kz.bay.parfume.modules.identity.persistence.UserRepository;
+import kz.bay.parfume.shared.security.Role;
+import java.util.LinkedHashSet;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -18,15 +23,32 @@ public class TelegramBotService implements kz.bay.parfume.shared.notification.No
 
     private final TelegramProperties properties;
     private final RestClient.Builder restClientBuilder;
+    private final UserRepository userRepository;
 
     public void notifyAdmins(String message) {
-        if (!StringUtils.hasText(properties.adminChatIds())) {
-            log.info("Telegram admin notification skipped, admin chat ids are empty: {}", message);
-            return;
+        var recipients = new LinkedHashSet<String>();
+        for (User admin : userRepository.findAllByRoleAndStatus(Role.ADMIN, UserStatus.ACTIVE)) {
+            if (StringUtils.hasText(admin.getTelegramChatId())) {
+                recipients.add(admin.getTelegramChatId().trim());
+            }
         }
-        for (String chatId : properties.adminChatIds().split(",")) {
-            notifyUser(chatId.trim(), message);
+        // Preserve legacy recipients (including the initial admin without a linked chat).
+        // Once a chat belongs to an application user, their current role/status takes precedence.
+        if (StringUtils.hasText(properties.adminChatIds())) {
+            for (String configuredChatId : properties.adminChatIds().split(",")) {
+                String chatId = configuredChatId.trim();
+                if (!StringUtils.hasText(chatId) || recipients.contains(chatId)) continue;
+                List<User> linkedUsers = userRepository.findAllByTelegramChatId(chatId);
+                if (linkedUsers.isEmpty() || linkedUsers.stream().anyMatch(user ->
+                        user.getRole() == Role.ADMIN && user.getStatus() == UserStatus.ACTIVE)) {
+                    recipients.add(chatId);
+                }
+            }
         }
+        if (recipients.isEmpty()) {
+            log.info("Telegram notification skipped: missing admin recipients");
+        }
+        recipients.forEach(chatId -> notifyUser(chatId, message));
     }
 
     public void sendRegistrationPrompt(String chatId) {

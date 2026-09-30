@@ -18,6 +18,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     List<User> findAllByTelegramChatId(String telegramChatId);
 
+    List<User> findAllByRoleAndStatus(Role role, UserStatus status);
+
     List<User> findAllByOrderByCreatedAtDesc();
 
     long countByRoleAndStatus(Role role, UserStatus status);
