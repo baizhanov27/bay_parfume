@@ -131,6 +131,10 @@ Backend всё равно запускается отдельно:
 
 ## Документация
 
+Настройка GitHub Actions и production-деплоя: [docs/CI_CD.md](docs/CI_CD.md).
+
+Зашифрованные резервные копии и проверка восстановления: [docs/BACKUPS.md](docs/BACKUPS.md).
+
 Подробная архитектура, REST API и MVP-потоки описаны в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Проверка перед коммитом и деплоем
