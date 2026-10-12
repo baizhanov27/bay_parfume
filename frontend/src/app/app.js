@@ -561,9 +561,69 @@ async function loadVisiblePage() {
   if(key) await loadPage(key);
 }
 let searchTimer;
-function searchPage(key,id,start,end) {
+function searchPage(key,id) {
   clearTimeout(searchTimer);
-  searchTimer=setTimeout(()=>run(async()=>{await loadPage(key);renderPreservingInput(id,start,end);}),250);
+  searchTimer=setTimeout(async()=>{
+    try {
+      await loadPage(key);
+      updateSearchResults(key, id);
+    } catch (error) {
+      if (error.code !== "STALE_SESSION") {
+        updateSearchResults(key, id);
+        showToast(errorTitle(error), userMessage(error));
+      }
+    }
+  },250);
+}
+
+function updateSearchResults(key, inputId) {
+  const input = document.getElementById(inputId);
+  if (!input) return;
+
+  const renderedPage = document.createElement("div");
+  renderedPage.innerHTML = renderPage();
+
+  if (key === "cash") {
+    const current = document.querySelector(".products-grid");
+    const next = renderedPage.querySelector(".products-grid");
+    if (current && next) current.replaceWith(next);
+    updatePagination("cash", renderedPage);
+    return;
+  }
+
+  if (key === "inventory") {
+    const current = document.querySelector(".inventory-grid, .inventory-table-wrap");
+    const next = renderedPage.querySelector(".inventory-grid, .inventory-table-wrap");
+    if (current && next) current.replaceWith(next);
+    updatePagination("inventory", renderedPage);
+    return;
+  }
+
+  const currentBody = input.closest(".table-filters")?.parentElement?.querySelector(".table-scroll tbody");
+  const nextInput = renderedPage.querySelector(`#${inputId}`);
+  const nextBody = nextInput?.closest(".table-filters")?.parentElement?.querySelector(".table-scroll tbody");
+  if (currentBody && nextBody) currentBody.replaceWith(nextBody);
+  const pageKey = key === "profileSales" ? "profileSales" : key === "reportSales" ? "reportSales" : "sales";
+  updatePagination(pageKey, renderedPage, inputId);
+}
+
+function updatePagination(key, renderedPage, inputId) {
+  const currentInput = inputId ? document.getElementById(inputId) : null;
+  const nextInput = inputId ? renderedPage.querySelector(`#${inputId}`) : null;
+  const currentScope = currentInput?.closest(".table-filters")?.parentElement;
+  const nextScope = nextInput?.closest(".table-filters")?.parentElement;
+  const current = currentScope?.querySelector(".pagination-bar") || document.querySelector(`.pagination-bar [data-page-key="${key}"]`)?.closest(".pagination-bar");
+  const next = nextScope?.querySelector(".pagination-bar") || renderedPage.querySelector(`.pagination-bar [data-page-key="${key}"]`)?.closest(".pagination-bar");
+  if (current && next) current.replaceWith(next);
+  else if (current) current.remove();
+  else if (next) {
+    const anchor = inputId
+      ? document.getElementById(inputId)?.closest(".table-filters")?.parentElement
+      : key === "cash"
+        ? document.querySelector(".products-grid")
+        : document.querySelector(".inventory-grid, .inventory-table-wrap");
+    anchor?.after(next);
+  }
 }
 
 async function loadWorkspace(options = {}) {
@@ -2056,25 +2116,25 @@ document.addEventListener("input", (event) => {
   if (event.target.id === "product-search") {
     state.productQuery = event.target.value;
     resetPagination("cash");
-    searchPage("cash", "product-search", event.target.selectionStart, event.target.selectionEnd);
+    searchPage("cash", "product-search");
     return;
   }
   if (event.target.id === "inventory-search") {
     state.inventoryQuery = event.target.value;
     resetPagination("inventory");
-    searchPage("inventory", "inventory-search", event.target.selectionStart, event.target.selectionEnd);
+    searchPage("inventory", "inventory-search");
     return;
   }
   if (event.target.id === "sales-search") {
     state.salesQuery = event.target.value;
     resetPagination("sales");
-    searchPage("sales", "sales-search", event.target.selectionStart, event.target.selectionEnd);
+    searchPage("sales", "sales-search");
     return;
   }
   if (event.target.id === "profile-sales-search") {
     state.profileSalesQuery = event.target.value;
     resetPagination("profileSales");
-    searchPage("profileSales", "profile-sales-search", event.target.selectionStart, event.target.selectionEnd);
+    searchPage("profileSales", "profile-sales-search");
     return;
   }
   if (event.target.id === "mixed-cash-amount" || event.target.id === "mixed-noncash-amount") {
@@ -2096,7 +2156,7 @@ document.addEventListener("input", (event) => {
   if (event.target.id === "report-sales-search") {
     state.reportSalesQuery = event.target.value;
     resetPagination("reportSales");
-    searchPage("reportSales", "report-sales-search", event.target.selectionStart, event.target.selectionEnd);
+    searchPage("reportSales", "report-sales-search");
     return;
   }
   if (event.target.id === "cart-discount") {
