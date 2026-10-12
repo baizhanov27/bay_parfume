@@ -116,7 +116,8 @@ const pageMeta = {
 const adminPages = ["admin", "reports", "workers", "expenses", "log", "settings"];
 
 function renderSearchInput(id, value, placeholder) {
-  return `${icon("search", 16)}<input id="${id}" value="${escapeHtml(value)}" placeholder="${placeholder}" autocomplete="off" inputmode="search" />`;
+  const hasValue = String(value ?? "").length > 0;
+  return `${icon("search", 16)}<input id="${id}" value="${escapeHtml(value)}" placeholder="${placeholder}" autocomplete="off" inputmode="search" /><button type="button" class="search-clear" data-clear-search="${id}" aria-label="Очистить поле поиска" title="Очистить" ${hasValue ? "" : "hidden"}>${icon("x", 15)}</button>`;
 }
 
 function renderPreservingInput(inputId, selectionStart, selectionEnd) {
@@ -1883,6 +1884,16 @@ function addToCart(id, kind = "PERFUME") {
 }
 
 document.addEventListener("click", (event) => {
+  const clearSearchButton = event.target.closest("[data-clear-search]");
+  if (clearSearchButton) {
+    const input = document.getElementById(clearSearchButton.dataset.clearSearch);
+    if (!input) return;
+    input.value = "";
+    input.focus({ preventScroll: true });
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    return;
+  }
+
   const pageButton = event.target.closest("[data-page]");
   if (pageButton && !pageButton.dataset.action && isAuthenticated()) {
     state.page = pageButton.dataset.page;
@@ -2112,7 +2123,16 @@ document.addEventListener("click", (event) => {
   }
 });
 
+document.addEventListener("pointerdown", (event) => {
+  if (event.target.closest("[data-clear-search]")) event.preventDefault();
+});
+
 document.addEventListener("input", (event) => {
+  if (event.target.matches(".search-field input, .searchbar.table-search input")) {
+    const clearButton = event.target.parentElement?.querySelector("[data-clear-search]");
+    if (clearButton) clearButton.hidden = event.target.value.length === 0;
+  }
+
   if (event.target.id === "product-search") {
     state.productQuery = event.target.value;
     resetPagination("cash");
