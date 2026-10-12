@@ -75,7 +75,10 @@ try {
 
   const tabs=await setup('TRADER');const first=await tabs.context.newPage(),second=await tabs.context.newPage();
   await Promise.all([first.goto(base),second.goto(base)]);
-  await Promise.all([first.locator('.shift-copy').waitFor(),second.locator('.shift-copy').waitFor()]);
+  await Promise.all([
+    first.locator('.shift-copy strong').filter({hasText:'Кассовая смена открыта'}).waitFor(),
+    second.locator('.shift-copy strong').filter({hasText:'Кассовая смена открыта'}).waitFor()
+  ]);
   await Promise.all([first.waitForFunction(()=>localStorage.getItem('bay_access_token')==='new-access'),second.waitForFunction(()=>localStorage.getItem('bay_access_token')==='new-access')]);
   await first.setViewportSize({width:575,height:764});
   await first.locator('[data-action="toggle-shift"]').click();
