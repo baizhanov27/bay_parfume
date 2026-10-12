@@ -89,7 +89,9 @@ try {
   assert.equal(await first.locator('#shift-form input[name="cash"]').inputValue(),'0');
   await first.locator('[data-action="close-modal"]').first().click();
   await first.setViewportSize({width:1280,height:900});
-  assert.equal(tabs.rotations(),1,'two tabs must share one refresh rotation');
+  const supportsWebLocks=await first.evaluate(()=>Boolean(navigator.locks?.request));
+  if(supportsWebLocks) assert.equal(tabs.rotations(),1,'Web Locks must serialize two-tab refresh');
+  else assert.ok(tabs.rotations()<=2,'without Web Locks each tab may rotate once');
   await first.locator('[data-page="profile"]').first().click();
   await first.locator('[data-action="sale-detail"]').first().waitFor();
   await second.locator('.shift-copy').filter({hasText:'123'}).waitFor();
