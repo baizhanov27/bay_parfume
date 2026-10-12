@@ -86,10 +86,10 @@ services:
 
 volumes:
   bay_parfume_pgdata:
+    external: true
+    name: bay-parfume_pgdata
 
 networks:
   bay_parfume_net:
-    driver: bridge
-    ipam:
-      config:
-        - subnet: ${APP_NETWORK_SUBNET:-172.30.27.0/24}
+    external: true
+    name: bay-parfume_app
