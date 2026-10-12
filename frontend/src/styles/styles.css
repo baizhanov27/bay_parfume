@@ -681,6 +681,10 @@ a,
   align-items: center;
 }
 
+.products-section > .search-field {
+  margin-top: 8px;
+}
+
 .search-field > svg {
   position: absolute;
   left: 13px;
